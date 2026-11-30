@@ -53,7 +53,7 @@ downloaded it.
 ### One model
 
 `GET /models/{model_type}/{model_name}` returns the catalogue entry,
-with `failed_reason` set while the model is marked failed, and three
+with `failed_reason` set while the model is marked failed, and four
 fields that describe what applies to the model, what has happened to
 it and what it costs to run:
 
@@ -62,6 +62,10 @@ it and what it costs to run:
   `host`, `host type` or `host name` (see
   [Configuration](configuration.md#model-settings)). It holds the
   application's settings resolved against the host's.
+- `last_load` -- the model's latest `MODEL_LOADED` or
+  `MODEL_LOAD_FAILED` event, with the same fields as an event in
+  `events`, however many events have followed it; null when the model
+  has never loaded.
 - `events` -- the model's 50 most recent lifecycle events, newest
   first, each with `timestamp`, `event_type`, `message_id` and
   `payload`. The events and their payloads are listed in

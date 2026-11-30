@@ -2,8 +2,8 @@
 
 The detail adds to the catalogue entry what applies to the model and
 what has happened to it: its resolved settings, from the application
-and the host's [models], its recent lifecycle events, and a summary of
-all usage recorded for it.
+and the host's [models], its last load, its recent lifecycle events,
+and a summary of all usage recorded for it.
 """
 
 
@@ -14,6 +14,7 @@ from marigold.api.auth import apikey_auth
 from marigold.shared.db_models import WorkerEvent
 from marigold.shared.enums import ModelType
 from marigold.shared.model_settings import resolve_settings
+from marigold.shared.schedule_models import EventType
 from marigold.shared.usage import model_usage_summary
 from marigold.shared.catalogue import get_all_models, get_model
 
@@ -22,6 +23,33 @@ router = APIRouter()
 
 # Events returned with a model's detail, newest first.
 RECENT_EVENTS = 50
+
+# The fields of an event returned with a model's detail.
+EVENT_FIELDS = {"timestamp", "event_type", "message_id", "payload"}
+
+
+def last_load(conn, table: str, model_hash: str) -> dict | None:
+    """The model's latest MODEL_LOADED or MODEL_LOAD_FAILED event, or None.
+
+    One query of its own, however many events have followed the load.
+    The sort key starts with the timestamp, so the event type cannot
+    narrow a dynawrap query; the filter is on the row's data.
+    """
+    pk = WorkerEvent.format_key(WorkerEvent.pk_pattern, model_hash=model_hash)
+
+    with conn.cursor() as cursor:
+        cursor.execute(
+            f"SELECT data FROM {table} WHERE pk = %s"
+            " AND data->>'event_type' IN (%s, %s)"
+            " ORDER BY sk DESC LIMIT 1",
+            (pk, EventType.MODEL_LOADED, EventType.MODEL_LOAD_FAILED),
+        )
+        row = cursor.fetchone()
+
+    if row is None:
+        return None
+
+    return WorkerEvent.model_validate(row[0]).model_dump(mode="json", include=EVENT_FIELDS)
 
 
 @router.get("/models")
@@ -60,10 +88,10 @@ async def model_detail(
     content["settings"] = resolve_settings(
         item.type, item.name, item.settings, request.app.state.host_settings
     )
-    content["events"] = [
-        event.model_dump(mode="json", include={"timestamp", "event_type", "message_id", "payload"})
-        for event in events
-    ]
+    content["last_load"] = last_load(
+        request.app.state.connection, request.app.state.events_table, item.hash
+    )
+    content["events"] = [event.model_dump(mode="json", include=EVENT_FIELDS) for event in events]
     content["usage"] = model_usage_summary(
         request.app.state.connection, request.app.state.usage_table, item.type, item.name
     )
