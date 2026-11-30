@@ -90,12 +90,6 @@ between components. Tasks 0008 to 0011 remove them.
       COMMIT_MSG committed with `git commit -F`, each patch built on
       the committed HEAD, NOTES.md for review questions and answers.
 
-0001  Add TODO.md with the items no workplan addresses: the package
-      rename to marigold/{core,cli,api} with a library and CLI split,
-      separate application, execution and run identifiers, and the
-      last load in `models inspect` being found only within the 50
-      most recent events.
-
 0002  Describe [environment] as compose variables that a service
       receives where its compose file names it, in host_config.py, and
       regenerate configuration.md.
@@ -145,3 +139,11 @@ between components. Tasks 0008 to 0011 remove them.
 
 Every patch from 0012 on runs scripts/layer_check.py, which reports no
 cycles and no imports against the layers.
+
+## Dropped
+
+0001  Add TODO.md with the items no workplan addresses: the package
+      rename to marigold/{core,cli,api} with a library and CLI split,
+      separate application, execution and run identifiers, and the
+      last load in `models inspect` being found only within the 50
+      most recent events.
