@@ -717,11 +717,10 @@ def _print_model(model: dict) -> None:
         print(f"  {name:<28} {json.dumps(setting['value']):<12} [{setting['source']}]")
 
     events = model["events"]
-    loads = [e for e in events if e["event_type"] in ("MODEL_LOADED", "MODEL_LOAD_FAILED")]
+    load = model["last_load"]
 
     print("\nlast load")
-    if loads:
-        load = loads[0]
+    if load:
         payload = load["payload"]
         print(f"  {load['timestamp']}  {load['event_type']}  on {payload.get('worker_id', '-')}")
         if "footprint_bytes" in payload:
@@ -731,7 +730,7 @@ def _print_model(model: dict) -> None:
         if "error" in payload:
             print(f"  error     : {payload['error']}")
     else:
-        print(f"  none in the {len(events)} most recent events")
+        print("  none recorded")
 
     usage = model["usage"]
 
