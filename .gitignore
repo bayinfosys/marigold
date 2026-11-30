@@ -13,3 +13,5 @@ html/_data/
 *.env
 
 
+workplans/*/*/output.patch
+workplans/*/*/COMMIT_MSG
