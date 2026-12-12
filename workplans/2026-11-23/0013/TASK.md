@@ -15,3 +15,7 @@ Effects:
 - a loader's settings are its arguments
 - the settings resolved for a load are the settings the loader uses,
   with nothing between them
+
+Depends: none
+Change: refactor
+Audience: developers

@@ -10,4 +10,6 @@ Effects:
 - a path given in the documentation exists in the tree
 - no code changes
 
-Depends on 0000.
+Depends: 0000
+Change: docs
+Audience: developers

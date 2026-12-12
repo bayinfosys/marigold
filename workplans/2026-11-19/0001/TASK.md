@@ -12,3 +12,7 @@ Effects:
 - a model fixed after a failure receives the requests that failed
 - the worker log at INFO shows scheduling, loads and requests
 - architecture.md describes how a failure is recorded and cleared
+
+Depends: none
+Change: fix
+Audience: users

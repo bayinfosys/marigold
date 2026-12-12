@@ -1,5 +1,10 @@
 # Workplan 2026-11-19: model configuration and monitoring
 
+New features and fixes: a model's load failure is recorded against
+that model, models take typed settings from models.yaml and the host,
+and lifecycle events, model detail, `models inspect` and a usage
+summary give an operator each model's history.
+
 ## Goal
 
 A host loads models that need host-specific settings, such as
@@ -102,15 +107,15 @@ Outside this workplan:
 
 ## Tasks
 
-| Task | Change                                       | Depends on |
-|------|----------------------------------------------|------------|
-| 0000 | worker load failures                         | -          |
-| 0001 | catalogue failures and the results cache     | -          |
-| 0002 | platform stop, compose checks, verify        | -          |
-| 0003 | model settings in models.yaml                | 0000       |
-| 0004 | host model settings                          | 0003       |
-| 0005 | stored lifecycle events                      | 0004       |
-| 0006 | model detail from the API                    | 0005       |
-| 0007 | marigold models inspect                      | 0006       |
-| 0008 | model usage summary                          | 0007       |
-| 0009 | data directories and reset                   | 0008       |
+0000  Worker load failures
+0001  Catalogue failures and the results cache
+0002  Platform stop, compose checks and verify
+0003  Model settings in models.yaml
+0004  Host model settings
+0005  Stored lifecycle events
+0006  Model detail from the API
+0007  marigold models inspect
+0008  Model usage summary
+0009  Data directories and reset
+
+## Dropped

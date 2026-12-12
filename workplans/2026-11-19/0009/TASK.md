@@ -8,3 +8,7 @@ Effects:
 
 - an operator clears the database without downloading models again
 - the reset needs no command of its own
+
+Depends: 0008
+Change: docs
+Audience: users

@@ -18,3 +18,7 @@ Effects:
 - architecture.md's two references to TODO.md resolve
 - future work is recorded in the repository, where a workplan can take
   items from it
+
+Depends: none
+Change: docs
+Audience: developers

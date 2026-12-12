@@ -15,3 +15,8 @@ Effects:
 - handler docstrings, the API field description and applications.md
   use one vocabulary
 - the host settings in 0004 share the same type
+
+Depends: 0000
+Change: feat
+Audience: users
+Breaking: a models.yaml entry using extra_env loses those settings until they move to settings:

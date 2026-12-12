@@ -11,4 +11,6 @@ Effects:
 - `pip install bayis-marigold` stays, for installing into a virtual
   environment the user chooses
 
-Depends on 0000.
+Depends: 0000
+Change: docs
+Audience: users

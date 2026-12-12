@@ -12,3 +12,7 @@ Effects:
 The other loaders return an nn.Module or a DiffusionPipeline, which the
 check already handles (parler-tts and MusicGen models are modules;
 AudioLDM2 is a pipeline).
+
+Depends: none
+Change: fix
+Audience: users

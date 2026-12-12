@@ -13,3 +13,7 @@ Effects:
   with free and total VRAM for each device
 - handler settings such as NUM_STEPS apply only to the model that
   declares them
+
+Depends: none
+Change: fix
+Audience: users

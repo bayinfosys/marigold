@@ -22,4 +22,6 @@ Effects:
 - every patch from this one on runs the check, which reports nothing
 - tasks/README.md lists the check among the steps for each task
 
-Depends on 0008, 0009, 0010 and 0011.
+Depends: 0008, 0009, 0010, 0011
+Change: docs
+Audience: developers

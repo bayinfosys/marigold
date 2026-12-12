@@ -1,5 +1,8 @@
 # Workplan 2026-11-24: one import package
 
+A packaging refactoring: an install adds one import package,
+`marigold`, in place of seven top-level packages.
+
 ## Goal
 
 `pip install bayis-marigold` puts one import package, `marigold`, and
@@ -66,6 +69,15 @@ The code these tasks touch:
 3. A host config that pins `platform.tag` to a release before this one
    runs the older images under the newer compose commands and fails.
    No compatibility code; the release notes say so.
+4. The checks, before the merge:
+   - a wheel built from the branch holds one top-level package,
+     `marigold`: `python -m build --wheel` and
+     `unzip -l dist/*.whl | awk '{print $4}' | cut -d/ -f1 | sort -u`
+   - in a fresh virtual environment, `pip install dist/*.whl` then
+     `marigold --help`
+   - `make build`, then the integration cycle: `marigold platform start`,
+     `cache populate` and one application, with the worker loading a
+     model
 
 ## Tasks
 
@@ -86,13 +98,4 @@ The code these tasks touch:
       its own.
       Depends on 0000.
 
-## Checks
-
-- a wheel built from the branch holds one top-level package,
-  `marigold`: `python -m build --wheel` and
-  `unzip -l dist/*.whl | awk '{print $4}' | cut -d/ -f1 | sort -u`
-- in a fresh virtual environment, `pip install dist/*.whl` then
-  `marigold --help`
-- `make build`, then the integration cycle: `marigold platform start`,
-  `cache populate` and one application, with the worker loading a
-  model
+## Dropped

@@ -10,3 +10,7 @@ Effects:
   to it
 - the API gains no new routes
 - docs/api.md describes the response
+
+Depends: 0005
+Change: feat
+Audience: users

@@ -12,3 +12,7 @@ Effects:
   gives a model's files on disk
 - it works against any platform the configured API address reaches
 - getting-started.md and the README describe it
+
+Depends: 0006
+Change: feat
+Audience: users

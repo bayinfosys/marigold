@@ -10,4 +10,6 @@ Effects:
 - tools/ holds the entry points: cache-init and the CLI tools
 - no behaviour changes
 
-Depends on 0006.
+Depends: 0006
+Change: refactor
+Audience: developers

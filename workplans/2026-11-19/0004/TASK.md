@@ -18,3 +18,7 @@ Effects:
 - cache-init downloads with the host settings, with 4-bit off
 - a standalone compose run carries no host settings
 - configuration.md documents the section and the resolution order
+
+Depends: 0003
+Change: feat
+Audience: users

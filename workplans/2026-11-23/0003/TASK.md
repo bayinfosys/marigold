@@ -11,3 +11,8 @@ Effects:
   precedence over the application for model settings holds
 - the error comes when the config loads, before compose runs
 - configuration.md states the rule
+
+Depends: none
+Change: fix
+Audience: users
+Breaking: an [environment] table that sets a variable the platform sets is refused

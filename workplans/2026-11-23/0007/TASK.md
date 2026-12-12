@@ -9,3 +9,7 @@ Effects:
   endpoints
 - an unknown model answers 400, as before
 - api.md describes the status codes of both endpoints
+
+Depends: none
+Change: fix
+Audience: users

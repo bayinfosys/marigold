@@ -12,3 +12,7 @@ Effects:
 - model detail (0006) and models inspect (0007) read from these rows
 - rows accumulate with no TTL
 - architecture.md describes the events and where they are kept
+
+Depends: 0004
+Change: feat
+Audience: developers

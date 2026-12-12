@@ -9,3 +9,7 @@ Effects:
 - shared/ no longer imports from backend/; the backends implement
   interfaces declared in shared/
 - no behaviour changes
+
+Depends: none
+Change: refactor
+Audience: developers

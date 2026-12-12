@@ -8,3 +8,7 @@ Effects:
 - the API, the CLI and shared/receiver_logic.py no longer import from
   the worker's package
 - no behaviour changes
+
+Depends: none
+Change: refactor
+Audience: developers

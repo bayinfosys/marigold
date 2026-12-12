@@ -40,3 +40,7 @@ Effects:
 - a developer or an agent joining the work reads one file
 - the repository records the intent of each branch and commit, as well
   as the change
+
+Depends: none
+Change: docs
+Audience: developers

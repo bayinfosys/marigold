@@ -1,4 +1,8 @@
-# Workplan 2026-11-20: findings, layers and settings
+# Workplan 2026-11-23: findings, layers and settings
+
+Fixes and a refactoring: the findings of 2026-11-19 are fixed, the
+code follows declared layers, and handlers receive their settings as
+an argument.
 
 ## Goal
 
@@ -83,6 +87,17 @@ between components. Tasks 0008 to 0011 remove them.
   the catalogue, and shared/ imports from api/ and backend/: 27 imports
   against the layers (0008 to 0012)
 
+## Decisions
+
+1. The request and response schemas, the catalogue and the queue and
+   notification interfaces move to shared/, and the worker utilities
+   to models/, so each component imports only from the layers below
+   its own.
+2. Every patch from 0012 on runs scripts/layer_check.py, which reports
+   no cycles and no imports against the layers.
+3. Settings reach each loader and handler as a resolved ModelSettings
+   argument; no setting passes through the process environment.
+
 ## Tasks
 
 0000  Record the patch and review process in tasks/README.md: plain
@@ -136,9 +151,6 @@ between components. Tasks 0008 to 0011 remove them.
       settings from it, and remove set_model_config_env and the
       environment variables it wrote.
       Depends on 0013.
-
-Every patch from 0012 on runs scripts/layer_check.py, which reports no
-cycles and no imports against the layers.
 
 ## Dropped
 

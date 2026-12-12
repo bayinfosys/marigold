@@ -13,3 +13,8 @@ Effects:
   marigold.models.entrypoint_handlers and marigold.tools.cache_cli
 - the cache image's default command runs a module that exists
 - no behaviour changes
+
+Depends: none
+Change: refactor
+Audience: users
+Breaking: every module is imported as marigold.<name>, and an editable install from the old layout needs reinstalling

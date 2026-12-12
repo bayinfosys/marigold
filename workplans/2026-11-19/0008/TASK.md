@@ -14,3 +14,7 @@ Effects:
   keyed by user; this suits a single host
 - the API drops a route that only returned 501
 - docs/api.md describes the summary and drops the route
+
+Depends: 0007
+Change: feat
+Audience: users

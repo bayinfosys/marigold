@@ -7,3 +7,7 @@ Effects:
 
 - failed_reason, the 409 a client receives and `marigold models inspect`
   say why a model failed to load
+
+Depends: none
+Change: fix
+Audience: users

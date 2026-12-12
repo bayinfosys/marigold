@@ -9,3 +9,7 @@ Effects:
   import from the API package
 - 21 of the 27 imports against the layers go
 - no behaviour changes
+
+Depends: none
+Change: refactor
+Audience: developers

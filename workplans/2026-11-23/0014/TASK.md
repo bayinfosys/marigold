@@ -13,4 +13,7 @@ Effects:
 - building.md and configuration.md describe settings as values passed
   to the loader and the handler
 
-Depends on 0013.
+Depends: 0013
+Change: refactor
+Audience: developers
+Breaking: handler settings no longer reach the process environment

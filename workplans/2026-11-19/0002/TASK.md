@@ -16,3 +16,8 @@ Effects:
 - verify across installs reports with an exit status, for use from
   cron or CI
 - Open WebUI stops logging Ollama connection errors
+
+Depends: none
+Change: fix
+Audience: users
+Breaking: marigold platform stop no longer takes --applications
