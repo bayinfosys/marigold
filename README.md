@@ -102,6 +102,18 @@ marigold application verify              # every installed application against i
 | [API](docs/api.md) | submit and poll, binary outputs, OpenAI-compatible endpoints |
 | [Architecture](docs/ARCHITECTURE.md), [Principles](docs/PRINCIPLES.md) | how the system is divided, and why |
 
+## Development
+
+Work on Marigold is planned and recorded in [workplans/](workplans/)
+with [workplan](https://workplan.bayis.co.uk/): each workplan breaks
+one goal into tasks, each task is one commit, and a workplan reaches
+master as one squash commit. The card below is the board as of the
+last merge; it links to the live board.
+
+<a href="https://workplan.bayis.co.uk/board/?host=github.com&repo=bayinfosys/marigold">
+  <img src="https://raw.githubusercontent.com/bayinfosys/marigold/HEAD/workplans/board.svg"
+       alt="The workplan board of bayinfosys/marigold" width="600"></a>
+
 ## Repository structure
 
 ```
@@ -121,6 +133,7 @@ package/src/marigold/
   tools/
     cache_cli.py        the cache container's entrypoint
     model_cache_shared.py  cache providers
+workplans/             planned and merged work, read by workplan
 ```
 
 Example applications live in [marigold-examples](https://github.com/bayinfosys/marigold-examples),
