@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img">
-<title>bayinfosys/marigold: 5 in the backlog, 1 in progress, 5 merged, as of 2026-12-12</title>
+<title>bayinfosys/marigold: 13 in the backlog, 1 in progress, 6 merged, as of 2026-12-13</title>
 <rect width="1200" height="630" fill="#f3f4f1"/>
 <text x="48" y="78" text-anchor="start" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, 'DejaVu Serif', serif" font-size="44" font-weight="normal" fill="#1e2a24">marigold</text>
 <text x="48" y="118" text-anchor="start" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#5e6b63">bayinfosys/marigold</text>
@@ -7,7 +7,7 @@
 <rect x="48" y="150" width="352" height="410" rx="10" fill="#fbfbf9" stroke="#cbd2cc"/>
 <rect x="48" y="150" width="352" height="6" rx="3" fill="#8a8f7a"/>
 <text x="68" y="194" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="24" font-weight="600" fill="#1e2a24">Backlog</text>
-<text x="380" y="194" text-anchor="end" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#8a8f7a">5</text>
+<text x="380" y="194" text-anchor="end" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#8a8f7a">13</text>
 <rect x="64" y="216" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="64" y="216" width="5" height="52" rx="2" fill="#8a8f7a"/>
 <text x="82" y="249" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">Grasmere on a fresh install</text>
@@ -23,32 +23,34 @@
 <rect x="64" y="464" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="64" y="464" width="5" height="52" rx="2" fill="#8a8f7a"/>
 <text x="82" y="497" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">Choice model type</text>
+<text x="68" y="548" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="18" font-weight="normal" fill="#5e6b63">+ 8 more</text>
 <rect x="424" y="150" width="352" height="410" rx="10" fill="#fbfbf9" stroke="#cbd2cc"/>
 <rect x="424" y="150" width="352" height="6" rx="3" fill="#b07d2b"/>
 <text x="444" y="194" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="24" font-weight="600" fill="#1e2a24">In progress</text>
 <text x="756" y="194" text-anchor="end" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#b07d2b">1</text>
 <rect x="440" y="216" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="440" y="216" width="5" height="52" rx="2" fill="#b07d2b"/>
-<text x="458" y="249" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">Grasmere on a fresh install</text>
+<text x="458" y="249" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">grasmere</text>
 <rect x="800" y="150" width="352" height="410" rx="10" fill="#fbfbf9" stroke="#cbd2cc"/>
 <rect x="800" y="150" width="352" height="6" rx="3" fill="#3d7a4f"/>
 <text x="820" y="194" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="24" font-weight="600" fill="#1e2a24">Merged</text>
-<text x="1132" y="194" text-anchor="end" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#3d7a4f">5</text>
+<text x="1132" y="194" text-anchor="end" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="24" font-weight="normal" fill="#3d7a4f">6</text>
 <rect x="816" y="216" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="816" y="216" width="5" height="52" rx="2" fill="#3d7a4f"/>
-<text x="834" y="249" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">workplan 0.8 and the board</text>
+<text x="834" y="249" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">applications share the p...</text>
 <rect x="816" y="278" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="816" y="278" width="5" height="52" rx="2" fill="#3d7a4f"/>
-<text x="834" y="311" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">The last load in models...</text>
+<text x="834" y="311" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">workplan 0.8 and the board</text>
 <rect x="816" y="340" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="816" y="340" width="5" height="52" rx="2" fill="#3d7a4f"/>
-<text x="834" y="373" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">one import package</text>
+<text x="834" y="373" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">The last load in models...</text>
 <rect x="816" y="402" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="816" y="402" width="5" height="52" rx="2" fill="#3d7a4f"/>
-<text x="834" y="435" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">findings, layers and set...</text>
+<text x="834" y="435" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">one import package</text>
 <rect x="816" y="464" width="320" height="52" rx="6" fill="#ffffff" stroke="#cbd2cc"/>
 <rect x="816" y="464" width="5" height="52" rx="2" fill="#3d7a4f"/>
-<text x="834" y="497" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">model configuration and...</text>
+<text x="834" y="497" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="20" font-weight="normal" fill="#1e2a24">findings, layers and set...</text>
+<text x="820" y="548" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="18" font-weight="normal" fill="#5e6b63">+ 1 more</text>
 <text x="48" y="602" text-anchor="start" font-family="ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="20" font-weight="normal" fill="#1e2a24">workplan.bayis.co.uk</text>
-<text x="1152" y="602" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="18" font-weight="normal" fill="#5e6b63">as of 2026-12-12</text>
+<text x="1152" y="602" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'DejaVu Sans', sans-serif" font-size="18" font-weight="normal" fill="#5e6b63">as of 2026-12-13</text>
 </svg>

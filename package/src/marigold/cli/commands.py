@@ -22,6 +22,7 @@ from marigold.cli.registry_config import REGISTRY_CONFIG_NAME, load_registry_con
 from marigold.cli.compose import (
     DEFAULT_EXECUTION_IMAGE,
     PLATFORM_PROJECT,
+    added_services,
     application_project,
     application_projects,
     compose_env,
@@ -230,13 +231,19 @@ def _start_platform(application_dir: Path | None, config: dict, env: dict) -> in
     waits. Starting a platform that is already up is a no-op, unless an
     application adds compose files the running platform does not have,
     in which case those services join it.
+
+    Starting adds services and removes none: a service another
+    application added is absent from this file list, and is not an
+    orphan. Removal belongs to `application stop` and `platform stop`.
+    COMPOSE_IGNORE_ORPHANS keeps compose from warning about them.
     """
     ensure_cache_layout(cache_dir_from_config(config))
 
     names = platform_compose_files(config)
+    env = {**env, "COMPOSE_IGNORE_ORPHANS": "true"}
 
     returncode = run_compose(
-        application_dir, config, ["up", "-d", "--remove-orphans"],
+        application_dir, config, ["up", "-d"],
         env=env, compose_file_names=names,
     )
 
@@ -353,13 +360,63 @@ def cmd_application_start(args):
     sys.exit(returncode)
 
 
+def _services_to_remove(target: str, project: str) -> tuple[dict | None, list[str]]:
+    """(config, services) for the platform services that stop with this
+    application.
+
+    The services it added, less those another application adds. The
+    other applications are the compose projects that resolve to an
+    installed application; one started from a folder and not installed
+    cannot be read, and keeps nothing. A target that no longer resolves
+    removes nothing.
+    """
+    try:
+        _, config, _ = _application(target)
+    except (FileNotFoundError, ValueError):
+        return None, []
+
+    services = added_services(config)
+
+    if not services:
+        return config, []
+
+    prefix = f"{PLATFORM_PROJECT}-"
+
+    for other in application_projects():
+        if other == project:
+            continue
+
+        try:
+            _, other_config, _ = _application(other[len(prefix):])
+        except (FileNotFoundError, ValueError):
+            continue
+
+        services -= added_services(other_config)
+
+    return config, sorted(services)
+
+
 def cmd_application_stop(args):
-    """Stop this application. The platform stays up.
+    """Stop this application, and the platform services it added.
 
     Several applications share one platform, so bringing it down
-    belongs to `marigold platform stop`.
+    belongs to `marigold platform stop`. A service the application
+    added, such as chat's open-webui, stops with it unless another
+    application adds it too.
     """
-    sys.exit(run_project_compose(_application_target(args.target), ["down"]))
+    project = _application_target(args.target)
+    returncode = run_project_compose(project, ["down"])
+
+    config, services = _services_to_remove(args.target, project)
+
+    if services:
+        print(f"marigold: removing {', '.join(services)}", file=sys.stderr)
+        returncode |= run_compose(
+            None, config, ["rm", "--stop", "--force", *services],
+            compose_file_names=platform_compose_files(config),
+        )
+
+    sys.exit(returncode)
 
 
 def cmd_application_status(args):

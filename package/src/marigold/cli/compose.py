@@ -20,6 +20,8 @@ import os
 import shlex
 import subprocess
 
+import yaml
+
 from importlib.resources import files
 from pathlib import Path
 
@@ -269,3 +271,41 @@ def application_projects() -> list[str]:
         entry["Name"] for entry in entries
         if entry.get("Name", "").startswith(prefix)
     )
+
+
+def compose_file_services(name: str) -> set[str]:
+    """The services a packaged compose file defines.
+
+    An overlay names the services it changes: docker-compose.gpu.yaml
+    names `worker`, which docker-compose.cpu.yaml defines.
+    """
+    filename = COMPOSE_FILES.get(name)
+
+    if filename is None:
+        raise ValueError(
+            f"unknown compose file '{name}' "
+            f"(known: {', '.join(sorted(COMPOSE_FILES))})"
+        )
+
+    data = yaml.safe_load((files("marigold.compose") / filename).read_text()) or {}
+
+    return set(data.get("services") or {})
+
+
+def added_services(config: dict) -> set[str]:
+    """Platform services an application adds.
+
+    The services of its [application].compose_files that none of the
+    host's [platform].compose_files define. An overlay of a host
+    service, such as gpu over cpu's worker, adds none.
+    """
+    host_names = list(config["platform"]["compose_files"])
+    host_services = set().union(*(compose_file_services(n) for n in host_names))
+
+    added = set()
+
+    for name in setting(config, "application", "compose_files", []):
+        if name not in host_names:
+            added |= compose_file_services(name)
+
+    return added - host_services

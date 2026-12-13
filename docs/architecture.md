@@ -78,8 +78,11 @@ without touching the platform or any other application.
 
 `application start` brings the platform up first when it is not already
 running. Several applications share one platform; stopping one leaves
-the others and the platform running. `platform stop` stops every
-application first, then the platform: the platform's compose project
+the others and the platform running. A platform service an application
+adds through its `compose_files`, such as chat's `open-webui`, joins
+the platform when the application starts, and stops with the
+application unless another application adds it too. `platform stop`
+stops every application first, then the platform: the platform's compose project
 owns the `marigold-applications` network, and removing it beneath a
 stopped instance leaves that instance unable to start.
 

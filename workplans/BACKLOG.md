@@ -54,20 +54,6 @@ router can ask marigold to choose.
 - the request and response schemas
 - a handler for a sequence-classification or cross-encoder model
 
-## Applications share the platform
-
-Starting one application leaves the others running. Services an
-application adds to the platform, such as `webui`, belong to that
-application and stop with it.
-
-- the platform pass of `application start` runs without
-  `--remove-orphans`, so starting `evals` keeps the `open-webui`
-  container that `chat` added
-- services from an application's `compose_files` stop with
-  `application stop`: they run in the application's compose project,
-  or the platform records which application added them
-- `platform stop` removes every service, as now
-
 ## Status resource
 
 `GET /status` and read-only resources beneath it report the
