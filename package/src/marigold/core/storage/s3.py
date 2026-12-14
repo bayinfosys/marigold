@@ -13,7 +13,7 @@ import boto3
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import ClientError
 
-from marigold.shared.storage.base import (
+from marigold.core.storage.base import (
     CHUNK_SIZE, Data, ObjectNotFound, ObjectStat, SavedObject, StorageError,
     iter_chunks, validate_key,
 )

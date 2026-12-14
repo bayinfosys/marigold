@@ -15,8 +15,8 @@ import logging
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from marigold.shared.enums import ModelMode, ModelType
-from marigold.shared.receiver_logic import handle_submission
+from marigold.core.enums import ModelMode, ModelType
+from marigold.core.receiver_logic import handle_submission
 
 logger = logging.getLogger(__name__)
 

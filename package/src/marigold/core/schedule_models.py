@@ -1,5 +1,5 @@
 """
-shared/schedule_models.py -- Marigold messaging contract.
+core/schedule_models.py -- Marigold messaging contract.
 
 Defines the message shape for every Marigold model queue, and the
 lifecycle events the worker and the API publish.

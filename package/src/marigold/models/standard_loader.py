@@ -21,7 +21,7 @@ from typing import Any
 import torch
 from transformers import BitsAndBytesConfig
 
-from marigold.shared.model_settings import ModelSettings
+from marigold.core.model_settings import ModelSettings
 
 
 logger = logging.getLogger(__name__)

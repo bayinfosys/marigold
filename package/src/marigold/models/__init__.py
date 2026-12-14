@@ -1,6 +1,6 @@
 """Model handler registry population.
 
-MODEL_TYPE values map to handlers through marigold.shared.registry._SPECS, which
+MODEL_TYPE values map to handlers through marigold.core.registry._SPECS, which
 is populated by calling load_all(). Call sites that need the full
 registry -- the worker, the cache container -- call load_all()
 explicitly; importing this module alone does not import any handler.
@@ -10,7 +10,7 @@ The worker's entry point is marigold.models.entrypoint_handlers.local_handler.
 
 import logging
 
-from marigold.shared.registry import _SPECS, BaseModelHandler  # noqa: F401
+from marigold.core.registry import _SPECS, BaseModelHandler  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_all():
-    """Import all handler modules to populate marigold.shared.registry._SPECS.
+    """Import all handler modules to populate marigold.core.registry._SPECS.
 
     Must be called before any code that looks up _SPECS by model type.
     Importing this module alone does not trigger these imports.

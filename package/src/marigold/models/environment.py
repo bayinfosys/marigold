@@ -5,7 +5,7 @@ import socket
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
 
-from marigold.shared.db_models import WorkerEnvironment
+from marigold.core.db_models import WorkerEnvironment
 
 
 def _version(package: str) -> str:

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import httpx
 
-from marigold.shared import model_cache
+from marigold.core import model_cache
 
 from marigold.cli import applications, archives, manifest, registries, registry
 from marigold.cli.registry_config import REGISTRY_CONFIG_NAME, load_registry_config
@@ -625,7 +625,7 @@ def cmd_cache_init(args):
 def cmd_cache_validate(args):
     """Check an application's models.yaml files load cleanly.
 
-    In-process, no container: marigold.shared.catalogue has no eager side
+    In-process, no container: marigold.core.catalogue has no eager side
     effects at import time, verified directly.
     """
     application_dir = applications.resolve_target(args.target)

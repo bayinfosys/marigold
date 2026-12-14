@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from time import perf_counter as clock
 from typing import Any, Callable, Dict, List, Optional, Type
 
-from marigold.shared.enums import ModelMode, ModelType, OutputMimeType
-from marigold.shared.outputs import write_binary_output
-from marigold.shared.model_settings import ModelSettings
+from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.outputs import write_binary_output
+from marigold.core.model_settings import ModelSettings
 
 logger = logging.getLogger(__name__)
 

@@ -33,7 +33,7 @@ HF_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION,
 AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_CONNECTION_STRING.
 
 This module imports nothing from the rest of the CLI, so every other
-module can import it. [models] is marigold.shared.model_settings.HostModelSettings,
+module can import it. [models] is marigold.core.model_settings.HostModelSettings,
 the type the worker reads back from MARIGOLD_MODEL_SETTINGS.
 """
 
@@ -47,7 +47,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from marigold.shared.model_settings import HostModelSettings
+from marigold.core.model_settings import HostModelSettings
 
 HOST_CONFIG_NAME = "marigold-host.toml"
 HOST_CONFIG_ENV = "MARIGOLD_HOST_CONFIG"

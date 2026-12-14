@@ -1,7 +1,7 @@
 # backend.messaging -- queue and notification backends
 
 Implementations of the QueueBackend and NotificationBackend interfaces,
-which shared/messaging.py declares, used by the platform:
+which core/messaging.py declares, used by the platform:
 
 - `postgres.py` -- `PostgresQueueBackend`: queue tables in the platform
   database, claimed with `SELECT ... FOR UPDATE SKIP LOCKED`.

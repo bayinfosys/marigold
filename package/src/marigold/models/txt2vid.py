@@ -31,13 +31,13 @@ from time import perf_counter as clock
 
 import torch
 
-from marigold.shared.model_settings import ModelSettings
-from marigold.shared.schemas import Txt2VidRequest, Txt2VidResponse
+from marigold.core.model_settings import ModelSettings
+from marigold.core.schemas import Txt2VidRequest, Txt2VidResponse
 from marigold.models.standard_loader import ModelLoaderResult, load_diffusion_pipeline
-from marigold.shared.enums import ModelMode, ModelType, OutputMimeType
-from marigold.shared.outputs import frames_to_mp4_bytes
-from marigold.shared.registry import BaseModelHandler, OutputField, model_spec
-from marigold.shared.usage import build_usage
+from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.outputs import frames_to_mp4_bytes
+from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)

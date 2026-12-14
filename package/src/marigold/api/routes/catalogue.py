@@ -11,12 +11,12 @@ from fastapi import Request, Security, APIRouter
 from fastapi.responses import JSONResponse
 from marigold.api.auth import apikey_auth
 
-from marigold.shared.db_models import WorkerEvent
-from marigold.shared.enums import ModelType
-from marigold.shared.model_settings import resolve_settings
-from marigold.shared.schedule_models import EventType
-from marigold.shared.usage import model_usage_summary
-from marigold.shared.catalogue import get_all_models, get_model
+from marigold.core.db_models import WorkerEvent
+from marigold.core.enums import ModelType
+from marigold.core.model_settings import resolve_settings
+from marigold.core.schedule_models import EventType
+from marigold.core.usage import model_usage_summary
+from marigold.core.catalogue import get_all_models, get_model
 
 
 router = APIRouter()

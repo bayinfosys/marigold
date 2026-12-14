@@ -5,10 +5,10 @@ import posixpath
 from fastapi import Request, Security, APIRouter
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from marigold.shared.schemas import DeleteCacheResponse, PollResponse
+from marigold.core.schemas import DeleteCacheResponse, PollResponse
 from marigold.api.auth import apikey_auth
-from marigold.shared.receiver_logic import handle_delete, handle_status
-from marigold.shared.storage import ObjectNotFound, StorageError, get_storage
+from marigold.core.receiver_logic import handle_delete, handle_status
+from marigold.core.storage import ObjectNotFound, StorageError, get_storage
 
 router = APIRouter()
 

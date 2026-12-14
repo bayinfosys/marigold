@@ -8,10 +8,10 @@ import logging
 
 from dynawrap.backends.base import DBBackend
 
-from marigold.shared.db_models import ModelCatalogueItem
-from marigold.shared.enums import ModelType
+from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.enums import ModelType
 from datetime import datetime, timezone
-from marigold.shared.messaging import QueueBackend
+from marigold.core.messaging import QueueBackend
 
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 #
 # INSTRUCT's "chat"/"chat" matches the existing convention in
 # examples/benchmark-llm/models.yaml. TEXT_EMBEDDING/IMAGE_EMBEDDING
-# follow marigold.shared.enums.ModelModalities' vocabulary (text/image/embedding).
+# follow marigold.core.enums.ModelModalities' vocabulary (text/image/embedding).
 # TTS, TXT2AUDIO, DEPTH, IMG2TXT, TXT2IMG below are reasonable guesses,
 # not drawn from an existing yaml entry -- worth confirming against
 # actual usage before relying on them.
@@ -95,7 +95,7 @@ def get_models_by_type(backend: DBBackend, table: str, model_type: ModelType) ->
 
 def get_all_models(backend: DBBackend, table: str):
     """load all models from the database"""
-    from marigold.shared.enums import ModelType
+    from marigold.core.enums import ModelType
 
     models = []
 

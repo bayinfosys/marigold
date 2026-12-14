@@ -1,4 +1,4 @@
-"""shared/database.py -- connections to the platform database.
+"""core/database.py -- connections to the platform database.
 
 The single place a Postgres connection is opened. Callers wrap the
 connection in whatever they need (a dynawrap PostgresBackend, a

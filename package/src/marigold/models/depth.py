@@ -11,14 +11,14 @@ import os
 from time import perf_counter as clock
 
 import torch
-from marigold.shared.model_settings import ModelSettings
-from marigold.shared.schemas import DepthRequest, DepthResponse
+from marigold.core.model_settings import ModelSettings
+from marigold.core.schemas import DepthRequest, DepthResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
 from PIL import Image
-from marigold.shared.enums import ModelMode, ModelType, OutputMimeType
-from marigold.shared.outputs import decode_image, image_to_png_bytes
-from marigold.shared.registry import BaseModelHandler, OutputField, model_spec
-from marigold.shared.usage import build_usage
+from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.outputs import decode_image, image_to_png_bytes
+from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)

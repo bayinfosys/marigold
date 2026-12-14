@@ -2,10 +2,10 @@
 
 from fastapi import Request, Security, APIRouter
 
-from marigold.shared.schemas import EmbedImageRequest, EmbedTextRequest, SubmissionResponse
+from marigold.core.schemas import EmbedImageRequest, EmbedTextRequest, SubmissionResponse
 from marigold.api.routes._submit import _submit
 from marigold.api.auth import apikey_auth
-from marigold.shared.enums import ModelType, ModelMode
+from marigold.core.enums import ModelType, ModelMode
 
 
 router = APIRouter()

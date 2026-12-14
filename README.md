@@ -120,7 +120,7 @@ last merge; it links to the live board.
 package/src/marigold/
   api/                  FastAPI application; routes/ is a package
   models/               model handlers, one file per model type
-  shared/               enums, registry, database, outputs, usage
+  core/                 enums, registry, database, outputs, usage
   cli/                  the `marigold` command
     main.py             parser
     commands.py         command implementations

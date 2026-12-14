@@ -1,12 +1,12 @@
 import logging
 from hashlib import md5
 
-from marigold.shared.messaging import NotificationBackend, QueueBackend
+from marigold.core.messaging import NotificationBackend, QueueBackend
 from dynawrap.backends.postgres import PostgresBackend
-from marigold.shared.catalogue import get_model
-from marigold.shared.enums import ModelType, StatusCode
-from marigold.shared.schedule_models import MarigoldMessage, EventType, LifecycleEvent
-from marigold.shared.results_cache import ResultsCache
+from marigold.core.catalogue import get_model
+from marigold.core.enums import ModelType, StatusCode
+from marigold.core.schedule_models import MarigoldMessage, EventType, LifecycleEvent
+from marigold.core.results_cache import ResultsCache
 
 logger = logging.getLogger(__name__)
 

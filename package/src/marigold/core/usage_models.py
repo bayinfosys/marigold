@@ -2,7 +2,7 @@
 
 UsageItem is one row in the usage table: a billable or measurable event,
 written once and never updated. ModelUsageStats, the inference-level
-facts, is defined in marigold.shared.schemas and carried here as model_stats.
+facts, is defined in marigold.core.schemas and carried here as model_stats.
 """
 
 from datetime import datetime, timezone
@@ -11,7 +11,7 @@ from typing import ClassVar, Optional
 from dynawrap import DBItem
 from pydantic import BaseModel
 
-from marigold.shared.schemas import ModelUsageStats
+from marigold.core.schemas import ModelUsageStats
 
 
 class UsageItem(DBItem, BaseModel):

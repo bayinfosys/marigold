@@ -12,9 +12,9 @@ import os
 
 from dynawrap.backends.postgres import PostgresBackend
 
-from marigold.shared.schemas import ModelUsageStats
-from marigold.shared.usage_models import UsageItem
-from marigold.shared.database import get_database_connection
+from marigold.core.schemas import ModelUsageStats
+from marigold.core.usage_models import UsageItem
+from marigold.core.database import get_database_connection
 
 logger = logging.getLogger(__name__)
 

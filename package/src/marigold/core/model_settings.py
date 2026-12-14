@@ -11,7 +11,7 @@ and by model name. resolve_settings decides each setting's value at a
 load; the worker passes the result to the handler, which passes it to
 the loader, and the cache container passes it to the loader.
 
-This module imports only pydantic and marigold.shared.enums, so the CLI can
+This module imports only pydantic and marigold.core.enums, so the CLI can
 import it.
 """
 
@@ -21,7 +21,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from marigold.shared.enums import ModelType
+from marigold.core.enums import ModelType
 
 # The environment variable the CLI writes [models] to, as JSON.
 HOST_SETTINGS_ENV = "MARIGOLD_MODEL_SETTINGS"

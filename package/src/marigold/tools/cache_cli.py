@@ -46,9 +46,9 @@ from typing import Optional
 
 from pydantic import ValidationError
 
-from marigold.shared.catalogue import load_catalogue_from_yaml
-from marigold.shared.db_models import ModelCatalogueItem
-from marigold.shared.model_cache import GB, cached_models, model_bytes
+from marigold.core.catalogue import load_catalogue_from_yaml
+from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.model_cache import GB, cached_models, model_bytes
 
 
 logging.basicConfig(
@@ -258,8 +258,8 @@ def populate(application: Optional[str] = None, prune: bool = False) -> CommandR
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend
     from marigold.models import load_all
-    from marigold.shared.catalogue import register_model
-    from marigold.shared.database import DatabaseUnavailable, get_database_connection
+    from marigold.core.catalogue import register_model
+    from marigold.core.database import DatabaseUnavailable, get_database_connection
 
     ctx = ModelCatalogueContext.load(application)
     ctx.cache_path.mkdir(parents=True, exist_ok=True)

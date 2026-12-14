@@ -15,14 +15,14 @@ import os
 from time import perf_counter as clock
 
 import torch
-from marigold.shared.model_settings import ModelSettings
-from marigold.shared.schemas import Img2TxtRequest, Img2TxtResponse
+from marigold.core.model_settings import ModelSettings
+from marigold.core.schemas import Img2TxtRequest, Img2TxtResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.shared.enums import ModelMode, ModelType
-from marigold.shared.models import InstructMessage, InstructRole
-from marigold.shared.outputs import decode_image
-from marigold.shared.registry import BaseModelHandler, model_spec
-from marigold.shared.usage import build_usage
+from marigold.core.enums import ModelMode, ModelType
+from marigold.core.models import InstructMessage, InstructRole
+from marigold.core.outputs import decode_image
+from marigold.core.registry import BaseModelHandler, model_spec
+from marigold.core.usage import build_usage
 from transformers import set_seed
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))

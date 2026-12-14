@@ -4,9 +4,9 @@ Handles HTTP requests to APIs and whatnot
 """
 import httpx
 from marigold.models.standard_loader import ModelLoaderResult
-from marigold.shared.enums import ModelMode, ModelType
-from marigold.shared.models import HttpRequest, HttpResponse
-from marigold.shared.registry import BaseModelHandler, model_spec
+from marigold.core.enums import ModelMode, ModelType
+from marigold.core.models import HttpRequest, HttpResponse
+from marigold.core.registry import BaseModelHandler, model_spec
 
 
 def load_http(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:

@@ -26,14 +26,14 @@ from time import perf_counter as clock
 
 import numpy as np
 import torch
-from marigold.shared.model_settings import ModelSettings
-from marigold.shared.schemas import ASRRequest, ASRResponse, ASRSegment
+from marigold.core.model_settings import ModelSettings
+from marigold.core.schemas import ASRRequest, ASRResponse, ASRSegment
 from marigold.models.standard_loader import ModelLoaderResult
 from pydub import AudioSegment
-from marigold.shared.enums import ModelMode, ModelType
-from marigold.shared.outputs import decode_binary_input
-from marigold.shared.registry import BaseModelHandler, model_spec
-from marigold.shared.usage import build_usage
+from marigold.core.enums import ModelMode, ModelType
+from marigold.core.outputs import decode_binary_input
+from marigold.core.registry import BaseModelHandler, model_spec
+from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)
@@ -92,7 +92,7 @@ def _decode_audio(input_str: str, target_sr: int) -> dict:
 
     decode_binary_input handles the base64 decoding. The pydub
     conversion step (format detection, channel collapse, resampling) is
-    specific to audio and lives here rather than in marigold.shared.outputs.
+    specific to audio and lives here rather than in marigold.core.outputs.
     """
     raw = decode_binary_input(input_str)
 

@@ -9,9 +9,9 @@ from datetime import datetime
 from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar
 
 from pydantic import BaseModel, Field, field_validator
-from marigold.shared.models import (Embedding, EmbeddingQuantization, InstructMessage,
+from marigold.core.models import (Embedding, EmbeddingQuantization, InstructMessage,
                            InstructMessages, OutputReference)
-from marigold.shared.enums import StatusCode
+from marigold.core.enums import StatusCode
 
 from enum import Enum
 

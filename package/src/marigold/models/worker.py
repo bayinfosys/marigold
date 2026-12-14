@@ -38,24 +38,24 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 import torch
-from marigold.shared.messaging import NotificationBackend, QueueBackend
+from marigold.core.messaging import NotificationBackend, QueueBackend
 from dynawrap.backends.base import DBBackend
 from pydantic import ValidationError
 
-from marigold.shared.catalogue import get_all_models
-from marigold.shared.db_models import ModelCatalogueItem
-from marigold.shared.enums import StatusCode
-from marigold.shared.model_settings import (
+from marigold.core.catalogue import get_all_models
+from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.enums import StatusCode
+from marigold.core.model_settings import (
     HostModelSettings,
     describe_settings,
     resolve_settings,
     resolved_values,
 )
-from marigold.shared.registry import _SPECS
-from marigold.shared.results_cache import ResultsCache
-from marigold.shared.schedule_models import EventType, LifecycleEvent, MarigoldMessage
-from marigold.shared.usage import write_usage
-from marigold.shared.usage_models import UsageItem
+from marigold.core.registry import _SPECS
+from marigold.core.results_cache import ResultsCache
+from marigold.core.schedule_models import EventType, LifecycleEvent, MarigoldMessage
+from marigold.core.usage import write_usage
+from marigold.core.usage_models import UsageItem
 from marigold.models.power_sampler import PowerSampler, check_model_vram, get_vram_state
 
 logger = logging.getLogger(__name__)

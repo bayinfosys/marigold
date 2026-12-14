@@ -52,9 +52,9 @@ def local_handler():
     from marigold.backend.messaging.postgres import PostgresQueueBackend
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.models.worker import ModelScheduler
-    from marigold.shared.database import get_database_connection
-    from marigold.shared.model_settings import load_host_settings
-    from marigold.shared.results_cache import ResultsCache
+    from marigold.core.database import get_database_connection
+    from marigold.core.model_settings import load_host_settings
+    from marigold.core.results_cache import ResultsCache
     from marigold.models.environment import collect_environment
 
     load_all_model_handlers()

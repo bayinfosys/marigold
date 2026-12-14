@@ -24,7 +24,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from marigold.shared.database import get_database_connection
+from marigold.core.database import get_database_connection
 
 from marigold.api.routes import router
 
@@ -51,8 +51,8 @@ def _build_backends(app: FastAPI) -> None:
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend
     from marigold.backend.messaging.local import LocalNotificationBackend
-    from marigold.shared.model_settings import load_host_settings
-    from marigold.shared.results_cache import ResultsCache
+    from marigold.core.model_settings import load_host_settings
+    from marigold.core.results_cache import ResultsCache
 
     results_table = os.environ["MARIGOLD_RESULTS_TABLE"]
     model_catalogue_table = os.environ["MARIGOLD_MODEL_CATALOGUE_TABLE"]

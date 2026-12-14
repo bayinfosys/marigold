@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Literal, Optional, TypeVar, Union
 import httpx
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-from marigold.shared.enums import ModelModalities, ModelProvider, ModelType
+from marigold.core.enums import ModelModalities, ModelProvider, ModelType
 
 T = TypeVar("T")
 

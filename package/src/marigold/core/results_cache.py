@@ -2,8 +2,8 @@ import json
 import logging
 
 from dynawrap.backends.base import DBBackend
-from marigold.shared.db_models import ResultsItem
-from marigold.shared.enums import StatusCode
+from marigold.core.db_models import ResultsItem
+from marigold.core.enums import StatusCode
 
 
 logger = logging.getLogger(__name__)

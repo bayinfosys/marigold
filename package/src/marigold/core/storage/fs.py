@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from marigold.shared.storage.base import (
+from marigold.core.storage.base import (
     CHUNK_SIZE, Data, ObjectNotFound, ObjectStat, SavedObject,
     iter_chunks, validate_key,
 )

@@ -9,10 +9,10 @@ import logging
 
 from dynawrap.backends.base import DBBackend
 
-from marigold.shared.db_models import WorkerEvent
-from marigold.shared.schedule_models import LifecycleEvent
+from marigold.core.db_models import WorkerEvent
+from marigold.core.schedule_models import LifecycleEvent
 
-from marigold.shared.messaging import NotificationBackend
+from marigold.core.messaging import NotificationBackend
 
 logger = logging.getLogger(__name__)
 

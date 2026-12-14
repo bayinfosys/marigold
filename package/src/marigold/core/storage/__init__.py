@@ -18,7 +18,7 @@ instance role.
 import os
 from functools import lru_cache
 
-from marigold.shared.storage.base import (
+from marigold.core.storage.base import (
     InvalidKey, ObjectNotFound, ObjectStat, SavedObject, Storage, StorageError,
 )
 
@@ -33,11 +33,11 @@ def get_storage() -> Storage:
     backend = os.environ.get("MARIGOLD_STORAGE", "fs")
 
     if backend == "fs":
-        from marigold.shared.storage.fs import FilesystemStorage
+        from marigold.core.storage.fs import FilesystemStorage
         return FilesystemStorage(os.environ.get("MARIGOLD_STORAGE_ROOT", "/data"))
 
     if backend == "s3":
-        from marigold.shared.storage.s3 import S3Storage   # boto3 is imported only here
+        from marigold.core.storage.s3 import S3Storage   # boto3 is imported only here
         return S3Storage(
             bucket=os.environ.get("MARIGOLD_STORAGE_BUCKET", ""),
             endpoint_url=os.environ.get("MARIGOLD_STORAGE_ENDPOINT") or None,

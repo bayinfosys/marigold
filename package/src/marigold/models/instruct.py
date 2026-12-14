@@ -43,13 +43,13 @@ import re
 from time import perf_counter as clock
 
 import torch
-from marigold.shared.model_settings import ModelSettings
-from marigold.shared.schemas import InstructRequest, InstructResponse, ResponseFormat
+from marigold.core.model_settings import ModelSettings
+from marigold.core.schemas import InstructRequest, InstructResponse, ResponseFormat
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.shared.enums import ModelMode, ModelType, StatusCode
-from marigold.shared.models import InstructMessage, InstructRole, InstructToolCall, gen_tool_call_id
-from marigold.shared.registry import BaseModelHandler, model_spec
-from marigold.shared.usage import build_usage
+from marigold.core.enums import ModelMode, ModelType, StatusCode
+from marigold.core.models import InstructMessage, InstructRole, InstructToolCall, gen_tool_call_id
+from marigold.core.registry import BaseModelHandler, model_spec
+from marigold.core.usage import build_usage
 from transformers import set_seed
 
 logger = logging.getLogger(__name__)

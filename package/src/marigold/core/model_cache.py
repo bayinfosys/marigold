@@ -1,4 +1,4 @@
-"""shared/model_cache.py -- the on-disk model cache: names and sizes.
+"""core/model_cache.py -- the on-disk model cache: names and sizes.
 
 The one place that knows Hugging Face's cache layout. stdlib only:
 imported by the CLI on the host, whose dependencies are pyyaml, pydantic

@@ -1,5 +1,5 @@
 """
-shared/db_models.py -- item definitions for the platform's tables.
+core/db_models.py -- item definitions for the platform's tables.
 
 PK/SK patterns are the authoritative source for all key construction.
 Values are sourced from CONTRACTS.md. No key strings are constructed

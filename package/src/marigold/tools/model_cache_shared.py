@@ -12,7 +12,7 @@ get_provider(item)
     (provider_key, provider) for one catalogue item. provider is None
     when the key is not registered.
 
-marigold.shared.model_cache owns the cache's layout: directory names, the
+marigold.core.model_cache owns the cache's layout: directory names, the
 models on disk, and their sizes.
 
 is_model_complete(cache_path, model_name)
@@ -32,16 +32,16 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from marigold.shared.db_models import ModelCatalogueItem
-from marigold.shared.enums import ModelProvider
-from marigold.shared.model_settings import (
+from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.enums import ModelProvider
+from marigold.core.model_settings import (
     describe_settings,
     load_host_settings,
     resolve_settings,
     resolved_values,
 )
-from marigold.shared.model_cache import GB, cached_models, model_bytes, model_dir_name
-from marigold.shared.registry import _SPECS
+from marigold.core.model_cache import GB, cached_models, model_bytes, model_dir_name
+from marigold.core.registry import _SPECS
 
 log = logging.getLogger("marigold.model-cache")
 

@@ -1,6 +1,6 @@
 """Output persistence and binary I/O utilities.
 
-Writes binary inference outputs to the object store (marigold.shared.storage), and
+Writes binary inference outputs to the object store (marigold.core.storage), and
 provides shared utilities for:
     - image decoding and encoding
     - binary input handling (base64)
@@ -18,9 +18,9 @@ import os
 import tempfile
 from base64 import b64decode
 
-from marigold.shared.enums import ModelType, OutputMimeType
-from marigold.shared.models import OutputReference
-from marigold.shared.storage import get_storage
+from marigold.core.enums import ModelType, OutputMimeType
+from marigold.core.models import OutputReference
+from marigold.core.storage import get_storage
 
 logger = logging.getLogger(__name__)
 
