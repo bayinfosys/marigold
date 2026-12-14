@@ -88,25 +88,32 @@ output are derived from the events.
   model already loaded
 - CPU energy through RAPL, beside the NVML GPU figures
 
-## Evaluation records
+## Benchmarks
 
-A marigold host produces evaluation records in one published schema,
-keeps them, and can submit them to a collector: the one at
-marigold.run or a private one. Records compare models and hardware.
+A benchmark is a versioned item set with checks. An application runs
+it against a model deployment through a marigold decorator; the
+platform stores each run with the host, provider and model details
+from its own state, joins its usage rows, and forwards the run to a
+collector when one is configured.
 
-- the record schema, versioned: the evaluator's name and version, the
-  platform, the host (from `GET /status/system`), the model and its
-  load settings, the sampling, and per item the events, measures and
-  checks
-- a collector application that validates records against the schema,
-  stores them and answers queries; marigold.run runs one, and anyone
-  can run their own
-- a standard-library application that runs a fixed set of requests per
-  model type against every model in the catalogue
-- grasmere-chat's evals write records in the schema
-- submission: the command or option, the collector address in the
-  host config, and the fields a submitted record leaves out
-  (hostnames, user ids)
+- the run schema in core, versioned: benchmark name and version,
+  dataset digest, provider and provider version, model format,
+  quantisation and offload, series (seed, index, size), and per item
+  the hashes, measures, checks and error
+- sha256 hashes over canonical bytes (text as UTF-8 NFC, JSON as RFC
+  8785, binary as raw bytes, stored outputs hashed on write): item,
+  output and row hashes, dataset and run digests
+- `POST /benchmarks`, `GET /benchmarks`, `GET /benchmarks/{id}`, its
+  `items` and `forwarding`; a storage table; `marigold benchmarks list`
+  and `show`
+- `marigold.benchmarks.measure`: a decorator whose return annotation
+  (Text, Json, Binary, Reference) is the contract; its correlation id
+  header is stored with the request's usage row, which supplies power,
+  VRAM and server timings
+- forwarding stub: `MARIGOLD_BENCHMARKS_FORWARD_URL` unset, empty or
+  `None` forwards nothing; set, each stored run is forwarded with the
+  account's API key
+- grasmere-chat's evals submit runs
 
 Depends: status-resource, request-timings
 
@@ -158,3 +165,61 @@ develops a package: the folder's files are the ones that run, its
 - `application start --attach`, which follows the logs and exits with
   the application's exit code
 - `config show --json` and `platform reset`
+
+## Generated inference routes
+
+Every inference route comes from one table in core, so each model type
+is served as soon as it is declared.
+
+- core maps each ModelType to its mode and path fragment, beside the
+  request and response schemas and output fields; handlers register
+  loader and class only
+- the API generates submit, poll, delete and output routes per entry:
+  `/{mode}/{fragment}`, `/{mode}/{fragment}/{id}`,
+  `/{mode}/{fragment}/{id}/outputs/{field}`; `/output` is removed
+- serves the six types declared without routes: asr, http, img2vid,
+  obs2act, vid2txt, vid2vid
+- the ModelMode docstring and docs/api.md describe the result
+
+## Provider plugins
+
+Third-party providers install as packages, with no change to marigold.
+
+- an entry-point group `marigold.providers`; a provider supplies cache
+  build and inspect, a loader, and handlers for the model types it
+  serves
+- `provider` in models.yaml becomes a name resolved through the group;
+  the built-in providers register through the same group
+- the worker has no egress, so plugins go into a derived worker image
+  built from a host config list (`[providers] packages`)
+- `marigold platform status` lists the providers found
+
+## Slim API
+
+api.marigold.run serves marigold's central, compute-free resources from
+AWS, using the torch-free modules of the package.
+
+- accounts on marigold.run (email) issuing API keys for submission
+- the benchmarks collector: validation, received, accepted and rejected
+  states, an export for the site build
+- indexes: applications (registry protocol 1), models, container images
+- built with fastapi-aws: API Gateway integrations writing to DynamoDB
+  directly where a Lambda adds nothing
+
+Depends: benchmarks
+
+## Stub models
+
+A `stub` provider serves models that are Python handlers returning
+fixed outputs, so the platform runs end to end with no GPU and no
+downloads: in CI, and while developing an application.
+
+- `ModelProvider.STUB`; the cache writes the entry's settings and
+  downloads nothing
+- the worker loads a stub handler per model type: input mapped to
+  output by `settings.responses`, `settings.default` otherwise
+- `load_seconds` and `tokens_per_second` settings sleep to mimic a load
+  and generation, and `usage` is filled as a real model fills it
+- failure settings: fail on load, fail on the nth request
+- an end-to-end test in CI: install, populate, start, request, stop,
+  with two applications sharing the platform
