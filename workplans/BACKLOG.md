@@ -53,6 +53,8 @@ router can ask marigold to choose.
 
 - the request and response schemas
 - a handler for a sequence-classification or cross-encoder model
+- a request may carry an instruction and a JSON schema; the response is
+  checked against the schema
 
 ## Status resource
 
@@ -223,3 +225,71 @@ downloads: in CI, and while developing an application.
 - failure settings: fail on load, fail on the nth request
 - an end-to-end test in CI: install, populate, start, request, stop,
   with two applications sharing the platform
+
+## Application endpoints
+
+An application declares the port it listens on, and programs reach it
+through the platform API.
+
+- `[application.endpoint]` with `port`, `web`, `openapi` and `tools`
+- the API forwards `/apps/<name>/api/...` to the running instance, with
+  the prefix removed and sent as `X-Forwarded-Prefix`
+- clear errors for an unknown application, one with no endpoint, and
+  one that is stopped
+- `GET /apps` lists applications: description, version, status, tools
+- acceptance: two applications listening on the same container port
+  both answer through the API at once
+
+## Application database
+
+An application that asks for a database receives `DATABASE_URL`.
+
+- `database = true` under `[application]`
+- a second Postgres server for applications, in its own compose file,
+  started when first needed; the platform's server stays off the
+  application network
+- one database and one role per application, with no access to others
+- a `database_url` set by the host for an application takes precedence
+- pgvector is available
+- acceptance: two applications each keep data across a stop and start,
+  and neither can read the other's
+
+## Host MCP server
+
+The host is an MCP server whose tools are the applications running on
+it.
+
+- tool definitions derived from each application's description and
+  OpenAPI document, for the operations its manifest lists
+- `/mcp` lists and calls them, prefixed with the application name
+- a hop count stops cycles
+- the Origin header is checked
+- acceptance: Open WebUI, given one connection, lists a tool from an
+  application started afterwards and calls it
+
+Depends: application-endpoints
+
+## Model placeholders
+
+An application names its models by placeholder, and the host can
+replace each one at start.
+
+- `placeholders` on a models.yaml entry; `$name` in model fields
+- `--model name=x` at start overrides the default
+- packaging fails when a placeholder has no default
+- acceptance: one application runs on two models with no file changed
+
+## Prompt applications
+
+An application made of prompt files runs with no code of its own.
+
+- `kind = "Prompt"` or `"PromptLoop"`, and a `roles/` folder
+- one prompt runtime image, run as a separate container per application
+- the runtime serves `run`, which returns an id, and `status`
+- a role may name an instruct or a choice model; written feedback from
+  a loop's check is optional
+- input and output schemas derived from the files, published as OpenAPI
+- packaging checks files, placeholders, template names and schemas
+- acceptance: an agent calls a prompt application through `/mcp`
+
+Depends: host-mcp-server, model-placeholders, choice-model-type
