@@ -5,20 +5,6 @@ heading as a slug. Under it, the first paragraph is the goal, `- `
 lines are the tasks in view, and an optional trailer block, such as
 `Depends: <item>`, ends it. The order of the items carries no meaning.
 
-## Grasmere on a fresh install
-
-From `pipx install bayis-marigold` on a host with no marigold state,
-the Grasmere chat application installs from its published registry,
-its models load, and it answers in Welsh through Open WebUI; the
-getting-started commands are the ones that ran.
-
-- run the getting-started commands for the grasmere-chat registry on a
-  clean host, recording each failure
-- the README quickstart and getting-started match the commands that ran
-- grasmere-chat's README gives the registry install beside the
-  from-a-clone steps
-- release, once the run passes, so the registry commands reach PyPI
-
 ## Worker tables
 
 The worker no longer creates tables at startup; the cache container
@@ -226,20 +212,6 @@ downloads: in CI, and while developing an application.
 - an end-to-end test in CI: install, populate, start, request, stop,
   with two applications sharing the platform
 
-## Application endpoints
-
-An application declares the port it listens on, and programs reach it
-through the platform API.
-
-- `[application.endpoint]` with `port`, `web`, `openapi` and `tools`
-- the API forwards `/apps/<name>/api/...` to the running instance, with
-  the prefix removed and sent as `X-Forwarded-Prefix`
-- clear errors for an unknown application, one with no endpoint, and
-  one that is stopped
-- `GET /apps` lists applications: description, version, status, tools
-- acceptance: two applications listening on the same container port
-  both answer through the API at once
-
 ## Application database
 
 An application that asks for a database receives `DATABASE_URL`.
@@ -293,3 +265,14 @@ An application made of prompt files runs with no code of its own.
 - acceptance: an agent calls a prompt application through `/mcp`
 
 Depends: host-mcp-server, model-placeholders, choice-model-type
+
+## Install prepares an application
+
+`application install` leaves an application ready to start.
+
+- after unpacking, it downloads the application's models and lists the
+  application in the catalogue, starting Postgres when needed
+- `--no-models` unpacks only, for a host with no Docker or network
+- `cache populate` stays, as that command
+- acceptance: `registry add`, `application install`, `application start`
+  bring up a chat application on a clean host

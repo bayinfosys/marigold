@@ -1,4 +1,13 @@
-FROM python:3.12-slim
+# The images applications run in. Both hold Python and httpx.
+#
+#   python      code that runs and calls the platform: jobs, agents, tests
+#   python-api  code that also serves an HTTP API of its own
+#
+# Build:
+#   docker build --target python     -t marigold-executor-python .
+#   docker build --target python-api -t marigold-executor-python-api .
+
+FROM python:3.12-slim AS python
 
 COPY package/src/marigold/compose/environment/executor.requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --break-system-packages -r /tmp/requirements.txt
@@ -9,3 +18,20 @@ WORKDIR /app
 # The applications app/ directory is mounted here at runtime, read-only.
 # An application overrides this with [execution].command.
 CMD ["python", "main.py"]
+
+# ---------------------------------------------------------------------------
+# python-api: uvicorn takes its address and prefix from the environment,
+# so an application's command is `uvicorn main:app` and its code holds no
+# server settings. The prefix is where the platform serves this
+# application, which is known only once it has a name.
+# ---------------------------------------------------------------------------
+FROM python AS python-api
+
+COPY package/src/marigold/compose/environment/executor-api.requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --break-system-packages -r /tmp/requirements.txt
+
+ENV UVICORN_HOST=0.0.0.0 \
+    UVICORN_PORT=8080
+
+ENTRYPOINT ["sh", "-c", "export UVICORN_ROOT_PATH=/apps/$MARIGOLD_APPLICATION_NAME/api; exec \"$@\"", "--"]
+CMD ["uvicorn", "main:app"]

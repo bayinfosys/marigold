@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        target: [api, cache, worker, worker-gpu, executor]
+        target: [api, cache, worker, worker-gpu, executor, executor-api]
         include:
           - target: worker-gpu
             tag_suffix: "-gpu"

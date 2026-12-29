@@ -46,6 +46,7 @@ EXAMPLE_SETTING = "value"
 | `[application].compose_files` | no | platform services the application adds, such as `["webui"]` |
 | `[application].requires` | no | other applications this one uses, as `name>=version`, installed with it |
 | `[application.urls]` | no | links shown on the catalogue page, such as `repository` |
+| `[application.endpoint]` | no | the HTTP API the application serves, [below](#endpoint) |
 | `[execution].command` | no | the command the instance runs, as a list; default the image's |
 | `[execution].image` | no | the container image the instance runs in |
 | `[execution].name` | no | a different name for the instance's containers |
@@ -63,11 +64,75 @@ adds that service to the shared platform. Whether the host runs a GPU
 worker is the host's decision, made in `marigold-host.toml`.
 
 `[execution].image` may carry a tag or a digest, and is then used as
-written. An untagged image gets the platform's tag. The default is
-`ghcr.io/bayinfosys/marigold-executor-python`.
+written. An untagged image gets the platform's tag. The project
+publishes two:
+
+| Image | For | Holds |
+|---|---|---|
+| `ghcr.io/bayinfosys/marigold-executor-python` | code that runs and calls the platform; the default | Python 3.12, `httpx` |
+| `ghcr.io/bayinfosys/marigold-executor-python-api` | code that serves an [endpoint](#endpoint) | the same, with `fastapi` and `uvicorn` |
 
 Running straight from a directory, the directory name stands in for a
 missing `name`.
+
+### Endpoint
+
+An application that serves an HTTP API says so in its manifest:
+
+```toml
+[application.endpoint]
+port = 8080
+tools = ["search"]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `port` | yes | the port the code listens on inside its container |
+| `openapi` | no | the path of its OpenAPI document; default `/openapi.json` |
+| `tools` | no | operation ids from that document that the application offers as tools; default none |
+
+Each instance has its own container, so two applications may use the
+same port. The code listens on `0.0.0.0`; a server on `127.0.0.1`
+answers only inside its own container.
+
+The API is reached at `/apps/<name>/api` on the platform's API, on the
+host and from other instances; see
+[An application's own API](api.md#an-applications-own-api). The
+platform reads the endpoint from the installed copy, as it does the
+models, so install the application and run `cache populate` first, and
+again after changing the section.
+
+In Python, `main.py` defines the API and nothing about the server:
+
+```python
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.get("/search", operation_id="search")
+async def search(query: str) -> list[str]:
+    """Find documents that match the query."""
+    ...
+```
+
+```toml
+[application.endpoint]
+port = 8080
+tools = ["search"]
+
+[execution]
+image = "ghcr.io/bayinfosys/marigold-executor-python-api"
+command = ["uvicorn", "main:app"]
+```
+
+The image tells uvicorn to listen on `0.0.0.0:8080`, and that the
+application is served under `/apps/<name>/api`, so the addresses it
+writes into its answers and its interactive documentation are right. In
+another image, set these yourself: the prefix is removed before the
+application sees a request, and arrives as `X-Forwarded-Prefix`.
+
+`hello-tools` in the [examples](examples.md) registry is a complete
+application of this kind.
 
 ## models.yaml
 
@@ -245,7 +310,6 @@ current.
   [Porting](porting.md#applications-with-a-web-interface).
 - Model placeholders: `$name` in model fields, with defaults in `models.yaml` and overrides at start.
 - Runs: a runs API, run records, and a handler interface for applications that serve many requests.
-- `api.py`, served by the instance and reached through the platform API.
 - Interpreted applications: Prompt and PromptLoop kinds defined by role files.
 - An application database, requested like `webui`.
 - Instance expansion: several containers from one application, parameterised by a list or a seed (`MARIGOLD_INSTANCE_SEED`), up to `max_count`.

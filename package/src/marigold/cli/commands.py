@@ -338,6 +338,24 @@ def _start_application(application_dir: Path, config: dict, env: dict) -> int:
     )
 
 
+def _print_endpoint(name: str, installed_name: str) -> None:
+    """Where the application's own API is, or why it is nowhere yet.
+
+    The platform serves the applications in its catalogue, which come
+    from the installed index. One started from a folder is absent until
+    it is installed, as its models are.
+    """
+    if installed_name in applications.load_installed():
+        print(f"\n  its API is served at /apps/{name}/api")
+        return
+
+    print(
+        f"\nmarigold: '{installed_name}' is not installed, so the platform does not "
+        "serve its API. Install it, then run: marigold cache populate " + installed_name,
+        file=sys.stderr,
+    )
+
+
 def cmd_application_start(args):
     """Start the platform, then this application."""
     application_dir, config, env = _application(args.target)
@@ -356,6 +374,9 @@ def cmd_application_start(args):
         print(f"  marigold application logs {name}     -- follow application logs")
         print(f"  marigold application status {name}   -- check container state")
         print("  marigold platform logs               -- follow platform logs")
+
+        if setting(config, "application", "endpoint"):
+            _print_endpoint(name, setting(config, "application", "name", name))
 
     sys.exit(returncode)
 

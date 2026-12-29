@@ -14,6 +14,7 @@ from typing import ClassVar, Optional
 from dynawrap import DBItem
 from pydantic import BaseModel, Field, computed_field
 
+from .instances import Endpoint
 from .schedule_models import LifecycleEvent
 from .enums import ModelType, ModelProvider, StatusCode
 from .model_settings import ModelSettings
@@ -194,3 +195,21 @@ class ModelCatalogueItem(DBItem, BaseModel):
         carried across a reconcile unchanged.
         """
         return self.failed_reason is not None
+
+
+class ApplicationCatalogueItem(DBItem, BaseModel):
+    """One installed application, as its manifest declares it.
+
+    Written by the cache container, from the installed index and each
+    application's marigold.toml. It holds what the application is, and
+    nothing about whether it runs: the platform keeps no record of
+    applications starting and stopping.
+    """
+
+    pk_pattern: ClassVar[str] = "APPLICATION"
+    sk_pattern: ClassVar[str] = "{name}"
+
+    name: str = Field(..., description="the name its containers run under")
+    version: str
+    description: Optional[str] = None
+    endpoint: Optional[Endpoint] = None

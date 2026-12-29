@@ -14,6 +14,7 @@ Environment variables
     MARIGOLD_USAGE_TABLE            usage table name (default: usage)
     MARIGOLD_EVENTS_TABLE           lifecycle events table (default: events)
     MARIGOLD_MODEL_SETTINGS         the host's [models] as JSON (default: empty)
+    MARIGOLD_APPLICATIONS_TABLE     application catalogue (default: applications)
     LIFECYCLE_TOPIC                 notification topic name (default: lifecycle)
 """
 
@@ -27,6 +28,7 @@ from fastapi.responses import JSONResponse
 from marigold.core.database import get_database_connection
 
 from marigold.api.routes import router
+from marigold.api.routes.apps import instances_client
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,10 +68,13 @@ def _build_backends(app: FastAPI) -> None:
     usage_table = os.getenv("MARIGOLD_USAGE_TABLE", "usage")
     PostgresBackend.create_table(conn, usage_table)
     PostgresBackend.create_table(conn, events_table)
+    applications_table = os.getenv("MARIGOLD_APPLICATIONS_TABLE", "applications")
+    PostgresBackend.create_table(conn, applications_table)
 
     app.state.queue_backend = PostgresQueueBackend(conn)
     app.state.notification_backend = LocalNotificationBackend(table_backend, events_table)
     app.state.events_table = events_table
+    app.state.applications_table = applications_table
     app.state.host_settings = load_host_settings()
     app.state.connection = conn
     app.state.usage_table = usage_table
@@ -93,7 +98,9 @@ async def lifespan(app: FastAPI):
 
     _build_backends(app)
 
-    yield
+    async with instances_client() as client:
+        app.state.instances_client = client
+        yield
 
 
 app = FastAPI(

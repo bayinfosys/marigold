@@ -50,8 +50,12 @@ services:
     restart: "no"
     labels:
       svc.marigold.description: "Application code for one application, running against the API"
+    # Every application's service is called executor, so the API finds
+    # this one by a name of its own (core/instances.py, instance_host).
     networks:
-      - applications
+      applications:
+        aliases:
+          - ${MARIGOLD_INSTANCE_HOST:-app-application}
 
 networks:
   applications:

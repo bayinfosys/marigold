@@ -119,6 +119,70 @@ it and what it costs to run:
 
 The example shows a subset of the entry's fields.
 
+## Applications
+
+`GET /apps` lists the applications installed on this host, by name:
+
+```json
+[
+  {
+    "name": "hello-tools",
+    "version": "v0.1.0",
+    "description": "Two small operations, one of them offered as a tool.",
+    "status": "running",
+    "api": "/apps/hello-tools/api",
+    "tools": ["count_words"]
+  }
+]
+```
+
+An application is listed once it is installed and `marigold cache
+populate <name>` has run, as a model is; starting the platform also
+brings the list up to date. `version` is the version installed. `api` is
+where the application's own API answers, or null when it has no
+endpoint. `tools` holds the operation ids its
+[manifest](building.md#endpoint) lists.
+
+The platform keeps no record of applications starting and stopping.
+`status` is what it sees as it answers:
+
+| `status` | Meaning |
+|---|---|
+| `running` | the container runs and, when the application has an endpoint, its port accepts connections |
+| `unavailable` | the container runs and its port accepts no connection: the application is starting, or listens elsewhere |
+| `stopped` | no container runs |
+
+### An application's own API
+
+`/apps/<name>/api/...` is forwarded to the application, for any path
+and any of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and
+`OPTIONS`:
+
+```sh
+curl http://localhost:8000/apps/hello-tools/api/openapi.json
+```
+
+The application receives the path after `/apps/<name>/api`, with the
+query, body and headers as sent, `X-User-Id` included. The removed part
+arrives as `X-Forwarded-Prefix`. Bodies stream in both directions.
+WebSocket connections are not forwarded.
+
+These requests are for quick answers: the platform gives up on an
+application that sends nothing for 30 seconds. An application whose
+answer waits on a model submits the job, passing on the caller's
+`X-User-Id`, and returns the `message_id`; the caller then polls for the
+result as for [any other job](#submitting-and-polling).
+
+Status codes are the application's own, apart from four the platform
+answers with `status` and `message`:
+
+| Code | Meaning |
+|---|---|
+| 404 | no application of that name is installed on this host |
+| 501 | the application declares no endpoint |
+| 502 | the application is stopped, or accepts no connection |
+| 504 | the application sent nothing for 30 seconds |
+
 ## OpenAI-compatible endpoints
 
 `GET /v1/models`, `POST /v1/chat/completions` and `POST /v1/embeddings`

@@ -3,7 +3,8 @@
 An application config has three sections:
 
     [application]  identity and contents: name, description,
-                   models_yaml, compose_files, requires
+                   models_yaml, compose_files, requires, and the
+                   endpoint its code serves
     [execution]    the application's containers: name, image, command
     [environment]  compose variables, received by a service whose
                    compose file names them
@@ -23,6 +24,8 @@ import re
 
 from packaging.requirements import InvalidRequirement, Requirement
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from marigold.core.instances import Endpoint
 
 from .host_config import check_environment
 
@@ -89,6 +92,12 @@ class _Section(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class EndpointSection(Endpoint):
+    """[application.endpoint]: an Endpoint in which unknown keys are errors."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class ApplicationSection(_Section):
     name: str | None = None
     description: str | None = None
@@ -96,6 +105,7 @@ class ApplicationSection(_Section):
     compose_files: list[str] = []
     requires: list[str] = []
     urls: dict[str, str] = {}
+    endpoint: EndpointSection | None = None
 
     @field_validator("name", mode="before")
     @classmethod

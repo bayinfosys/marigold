@@ -8,7 +8,7 @@ import logging
 
 from dynawrap.backends.base import DBBackend
 
-from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.db_models import ApplicationCatalogueItem, ModelCatalogueItem
 from marigold.core.enums import ModelType
 from datetime import datetime, timezone
 from marigold.core.messaging import QueueBackend
@@ -131,3 +131,26 @@ def register_model(
 
     backend.save(table, item.model_copy(update=update))
     logger.info("registered %s/%s", item.type.value, item.name)
+
+
+def sync_applications(
+    backend: DBBackend, table: str, items: list[ApplicationCatalogueItem]
+) -> None:
+    """Make the application catalogue hold exactly these applications."""
+    names = {item.name for item in items}
+
+    for item in items:
+        backend.save(table, item)
+
+    for item in get_all_applications(backend, table):
+        if item.name not in names:
+            backend.delete(table, item)
+            logger.info("removed application %s", item.name)
+
+
+def get_all_applications(backend: DBBackend, table: str) -> list[ApplicationCatalogueItem]:
+    return list(backend.query(table, ApplicationCatalogueItem))
+
+
+def get_application(backend: DBBackend, table: str, name: str) -> ApplicationCatalogueItem | None:
+    return backend.get(table, ApplicationCatalogueItem, name=name)

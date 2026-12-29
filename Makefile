@@ -27,6 +27,7 @@ CACHE_IMAGE    ?= $(GHCR_NAMESPACE)/marigold-cache
 WORKER_IMAGE   ?= $(GHCR_NAMESPACE)/marigold-worker
 EXECUTOR_IMAGE ?= $(GHCR_NAMESPACE)/marigold-executor
 PYTHON_EXECUTOR_IMAGE ?= $(EXECUTOR_IMAGE)-python
+PYTHON_API_EXECUTOR_IMAGE ?= $(EXECUTOR_IMAGE)-python-api
 DOCKERFILE     := package/src/marigold/compose/Dockerfile
 PYTHON_EXECUTOR_DOCKERFILE     := package/src/marigold/compose/Dockerfile.executor
 
@@ -66,11 +67,20 @@ build/worker-gpu:
 build/executor:
 	docker build \
 	  --build-arg GIT_TAG=$(TAG) \
+	  --target python \
 	  -t $(PYTHON_EXECUTOR_IMAGE):$(TAG) \
 	  -f $(PYTHON_EXECUTOR_DOCKERFILE) .
 
+.PHONY: build/executor-api
+build/executor-api:
+	docker build \
+	  --build-arg GIT_TAG=$(TAG) \
+	  --target python-api \
+	  -t $(PYTHON_API_EXECUTOR_IMAGE):$(TAG) \
+	  -f $(PYTHON_EXECUTOR_DOCKERFILE) .
+
 .PHONY: build
-build: build/api build/cache build/worker build/worker-gpu build/executor
+build: build/api build/cache build/worker build/worker-gpu build/executor build/executor-api
 
 
 # ---------------------------------------------------------------------------
@@ -97,12 +107,16 @@ push/worker-gpu:
 push/executor:
 	docker push $(PYTHON_EXECUTOR_IMAGE):$(TAG)
 
+.PHONY: push/executor-api
+push/executor-api:
+	docker push $(PYTHON_API_EXECUTOR_IMAGE):$(TAG)
+
 .PHONY: push
-push: push/api push/cache push/worker push/worker-gpu push/executor
+push: push/api push/cache push/worker push/worker-gpu push/executor push/executor-api
 
 
 
-.PHONY: print/tag print/api-image print/cache-image print/worker-image print/worker-gpu-image print/executor-image
+.PHONY: print/tag print/api-image print/cache-image print/worker-image print/worker-gpu-image print/executor-image print/executor-api-image
 print/tag:
 	@echo $(TAG)
 print/api-image:
@@ -115,3 +129,5 @@ print/worker-gpu-image:
 	@echo $(WORKER_IMAGE)
 print/executor-image:
 	@echo $(PYTHON_EXECUTOR_IMAGE)
+print/executor-api-image:
+	@echo $(PYTHON_API_EXECUTOR_IMAGE)

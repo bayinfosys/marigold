@@ -118,7 +118,8 @@ Two components face outward. Everything else is internal.
 
 **The cache container** is the gateway for artefacts. It downloads
 weights, reads installed applications, creates the platform's tables,
-and writes the catalogue. It is the only component that needs outbound
+and writes the catalogue: the models in the cache, and the applications
+installed. It is the only component that needs outbound
 network access, and the only one that writes the model cache.
 
 **The API** is the gateway for requests. Applications and external
@@ -146,7 +147,14 @@ reach it as `postgres:5432`; nothing else can. For a shell:
 
     docker compose -p marigold exec postgres psql -U marigold
 
-The API publishes port 8000 on the host for external clients.
+The API publishes port 8000 on the host for external clients. It
+forwards `/apps/<name>/api/...` to the instance, so a client reaches an
+application through the same gateway, and an instance publishes no port.
+
+Each instance answers there as `app-<name>`, which is how the API
+reaches it. The platform holds no record of instances: the CLI starts
+and stops them through Docker, and the API finds out whether one is
+running by looking for that name.
 
 Both networks are created by the platform's compose file with fixed
 names, and joined as external by the executor's, which is how two
@@ -224,6 +232,7 @@ connects as the same Postgres user.
 | results, usage | create | write | read |
 | workers | create | write | -- |
 | events | create | write | write, read |
+| applications | write | -- | read |
 
 Table creation belongs to the cache container, which runs before
 anything is served on every platform start. The worker still creates

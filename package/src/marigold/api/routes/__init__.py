@@ -5,6 +5,7 @@ main.py includes this router on the FastAPI app.
 """
 from fastapi import APIRouter
 
+from .apps import router as apps_router
 from .catalogue import router as catalogue_router
 from .embed import router as embed_router
 from .eval import router as eval_router
@@ -21,4 +22,5 @@ router.include_router(gen_router, tags=["gen"])
 router.include_router(output_router, tags=["polling"])
 router.include_router(users_router, tags=["users"])
 router.include_router(catalogue_router, tags=["api"])
+router.include_router(apps_router, tags=["apps"])
 router.include_router(openai_router, tags=["openai"])

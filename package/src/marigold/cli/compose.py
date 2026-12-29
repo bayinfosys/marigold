@@ -25,6 +25,8 @@ import yaml
 from importlib.resources import files
 from pathlib import Path
 
+from marigold.core.instances import instance_host
+
 from marigold.cli.applications import application_name
 from marigold.cli.config import host_from_config, marigold_version, setting
 from marigold.cli.paths import cache_paths
@@ -185,6 +187,7 @@ def compose_env(application_dir: Path, config: dict) -> dict:
     name = application_name(application_dir, config)
     env["MARIGOLD_APPLICATION_NAME"] = name
     env["MARIGOLD_APPLICATION_ID"] = name
+    env["MARIGOLD_INSTANCE_HOST"] = instance_host(name)
     env["MARIGOLD_EXECUTION_IMAGE"] = execution_image(config, env["TAG"])
 
     command = execution_command(config)

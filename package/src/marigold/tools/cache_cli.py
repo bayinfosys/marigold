@@ -7,8 +7,8 @@ read-only. It is the only component that writes the model catalogue,
 and the only one that creates the platform's tables.
 
 Commands:
-    populate        Create the platform tables; cache and register an
-                    application's models.
+    populate        Create the platform tables; register the installed
+                    applications; cache and register one's models.
     inspect-cache   Report cache state against an application's models.yaml.
     validate        Validate an application's models.yaml against the schema.
 
@@ -47,7 +47,7 @@ from typing import Optional
 from pydantic import ValidationError
 
 from marigold.core.catalogue import load_catalogue_from_yaml
-from marigold.core.db_models import ModelCatalogueItem
+from marigold.core.db_models import ApplicationCatalogueItem, ModelCatalogueItem
 from marigold.core.model_cache import GB, cached_models, model_bytes
 
 
@@ -96,6 +96,7 @@ PLATFORM_TABLES = {
     "MARIGOLD_USAGE_TABLE": "usage",
     "MARIGOLD_WORKERS_TABLE": "workers",
     "MARIGOLD_EVENTS_TABLE": "events",
+    "MARIGOLD_APPLICATIONS_TABLE": "applications",
 }
 
 
@@ -107,6 +108,11 @@ def _table_name(env_var: str) -> str:
 # Applications
 # ---------------------------------------------------------------------------
 
+# The CLI's cache layout, as mounted here (cli/paths.py).
+APPLICATIONS_DIR = Path("/applications")
+INSTALLED_INDEX = "installed.json"
+EXTRACTED = "_src"
+
 # Earlier section names in an application config, and what to do instead.
 RENAMED_SECTIONS = {
     "package": "rename [package] to [application]",
@@ -114,13 +120,8 @@ RENAMED_SECTIONS = {
 }
 
 
-def _application_models(application_path: Path) -> list[ModelCatalogueItem]:
-    """The catalogue an application declares, read from the application itself.
-
-    The application is mounted read-only from the cache, so this
-    container reads marigold.toml and the models.yaml files it names
-    under [application].
-    """
+def _application_config(application_path: Path) -> dict:
+    """An application's marigold.toml, as it is written."""
     config_path = application_path / "marigold.toml"
 
     if not config_path.exists():
@@ -136,7 +137,52 @@ def _application_models(application_path: Path) -> list[ModelCatalogueItem]:
         if section in config:
             raise CliError("%s: %s" % (config_path, message))
 
-    names = config.get("application", {}).get("models_yaml") or ["models.yaml"]
+    return config
+
+
+def installed_applications(directory: Path) -> list[ApplicationCatalogueItem]:
+    """The catalogue entry of every installed application.
+
+    Read from the installed index the CLI keeps. Its paths are the
+    host's; the part after the extracted trees' directory is the same
+    here. An application that cannot be read is logged and left out, so
+    it does not hide the others.
+    """
+    index = directory / INSTALLED_INDEX
+
+    if not index.exists():
+        return []
+
+    items = []
+
+    for name, record in json.loads(index.read_text()).items():
+        try:
+            root = directory / EXTRACTED / record["root"].split("/%s/" % EXTRACTED, 1)[1]
+            config = _application_config(root)
+            application = config.get("application", {})
+
+            items.append(ApplicationCatalogueItem(
+                name=config.get("execution", {}).get("name") or name,
+                version=record["version"],
+                description=application.get("description"),
+                endpoint=application.get("endpoint"),
+            ))
+        except (CliError, IndexError, KeyError, ValueError) as e:
+            log.error("application %s left out of the catalogue: %s", name, e)
+
+    return items
+
+
+def _application_models(application_path: Path) -> list[ModelCatalogueItem]:
+    """The catalogue an application declares, read from the application itself.
+
+    The application is mounted read-only from the cache, so this
+    container reads marigold.toml and the models.yaml files it names
+    under [application].
+    """
+    config = _application_config(application_path)
+
+    names = config.get("application", {}).get("models_yaml", ["models.yaml"])
 
     paths = [application_path / name for name in names]
     missing = [p for p in paths if not p.exists()]
@@ -245,29 +291,27 @@ def _prune_undeclared(items: list[ModelCatalogueItem], cache_path: Path) -> list
 
 
 def populate(application: Optional[str] = None, prune: bool = False) -> CommandResult:
-    """Create the platform tables, then cache and register an application's models.
+    """Create the platform tables, register the installed applications,
+    then cache and register one application's models.
 
     Each model is registered as its weights are confirmed present, so
     the catalogue fills during a long download and holds only models
     that are in the cache. A model that fails to download gets no row
     and is listed under errors; that is survivable, so this succeeds.
 
-    Without an application this only creates the tables, which is what
-    the copy started by `docker compose up` does.
+    Without an application no models are cached, which is what the copy
+    started by `docker compose up` does.
     """
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend
     from marigold.models import load_all
-    from marigold.core.catalogue import register_model
+    from marigold.core.catalogue import register_model, sync_applications
     from marigold.core.database import DatabaseUnavailable, get_database_connection
 
     ctx = ModelCatalogueContext.load(application)
     ctx.cache_path.mkdir(parents=True, exist_ok=True)
 
     hf_token = os.environ.get("HF_TOKEN", "")
-
-    # Providers dispatch on the registered model types.
-    load_all()
 
     try:
         conn = get_database_connection()
@@ -281,6 +325,12 @@ def populate(application: Optional[str] = None, prune: bool = False) -> CommandR
             PostgresBackend.create_table(conn, _table_name(env_var))
 
         backend = PostgresBackend(conn)
+        installed = installed_applications(APPLICATIONS_DIR)
+        sync_applications(backend, _table_name("MARIGOLD_APPLICATIONS_TABLE"), installed)
+
+        # Providers dispatch on the registered model types.
+        load_all()
+
         queues = PostgresQueueBackend(conn)
         table = _table_name("MARIGOLD_MODEL_CATALOGUE_TABLE")
 
@@ -299,6 +349,7 @@ def populate(application: Optional[str] = None, prune: bool = False) -> CommandR
     cached_bytes = sum(model_bytes(name, ctx.cache_path, seen) for name in cached)
 
     result = {
+        "applications": sorted(item.name for item in installed),
         "declared": len(ctx.models),
         "cached": cached,
         "registered": len(cached),
@@ -345,7 +396,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     pop = sub.add_parser(
-        "populate", help="create platform tables, cache and register an application's models"
+        "populate",
+        help="create platform tables, register applications, cache and register one's models",
     )
     pop.add_argument(
         "--application",
