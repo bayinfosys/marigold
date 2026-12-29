@@ -1,0 +1,55 @@
+# Overlay on docker-compose.executor.yaml, for an application whose
+# database is on the platform's `databases` server. database-setup runs
+# to completion before the application starts, and creates what is
+# missing: a role and a database of the application's name, closed to
+# every other role, with pgvector. Run again, it changes nothing.
+
+services:
+  database-setup:
+    image: pgvector/pgvector:pg17
+    entrypoint: ["sh", "-ec"]
+    command:
+      - |
+        psql --quiet --no-psqlrc -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv name DATABASE_NAME
+        \getenv password DATABASE_PASSWORD
+
+        -- One setup at a time: two applications may start together, and
+        -- both change the shared databases' privileges.
+        SELECT pg_advisory_lock(1) \g /dev/null
+
+        SELECT format('CREATE ROLE %I', :'name')
+        WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'name') \gexec
+        ALTER ROLE :"name" LOGIN PASSWORD :'password';
+
+        SELECT format('CREATE DATABASE %I OWNER %I', :'name', :'name')
+        WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'name') \gexec
+
+        REVOKE ALL ON DATABASE :"name", marigold_admin, postgres, template1 FROM PUBLIC;
+
+        \connect :"name"
+        SET client_min_messages = warning;
+        CREATE EXTENSION IF NOT EXISTS vector;
+        SQL
+    environment:
+      PGHOST: databases
+      PGUSER: marigold_admin
+      PGDATABASE: marigold_admin
+      PGPASSWORD: ${MARIGOLD_DATABASES_PASSWORD:-}
+      DATABASE_NAME: ${MARIGOLD_APPLICATION_DATABASE_NAME:-}
+      DATABASE_PASSWORD: ${MARIGOLD_APPLICATION_DATABASE_PASSWORD:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    restart: "no"
+    labels:
+      svc.marigold.description: "Creates the application's database when it is missing"
+    networks: [applications]
+
+  executor:
+    depends_on:
+      database-setup:
+        condition: service_completed_successfully

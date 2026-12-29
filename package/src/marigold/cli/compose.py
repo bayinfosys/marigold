@@ -29,6 +29,7 @@ from marigold.core.instances import instance_host
 
 from marigold.cli.applications import application_name
 from marigold.cli.config import host_from_config, marigold_version, setting
+from marigold.cli.databases import external_url
 from marigold.cli.paths import cache_paths
 
 COMPOSE_FILES = {
@@ -36,15 +37,14 @@ COMPOSE_FILES = {
     "cpu": "docker-compose.cpu.yaml",
     "gpu": "docker-compose.gpu.yaml",
     "webui": "docker-compose.webui.yaml",
+    "databases": "docker-compose.databases.yaml",
     "executor": "docker-compose.executor.yaml",
+    "executor-database": "docker-compose.executor-database.yaml",
+    "database-setup": "docker-compose.database-setup.yaml",
 }
 
 PLATFORM_PROJECT = "marigold"
 
-# Compose files describing an application's containers. Not
-# configurable: an application is one service definition, parameterised
-# through the environment.
-APPLICATION_COMPOSE_FILES = ["executor"]
 
 DEFAULT_EXECUTION_IMAGE = "ghcr.io/bayinfosys/marigold-executor-python"
 
@@ -63,19 +63,46 @@ def default_tag() -> str:
     return marigold_version()
 
 
+def needs_database_server(config: dict) -> bool:
+    """The application asks for a database, and none elsewhere is given."""
+    return bool(setting(config, "application", "database")) and not external_url()
+
+
 def platform_compose_files(config: dict) -> list[str]:
     """Compose files describing the platform, plus any an application adds.
 
     [platform].compose_files is the host's own list. An application's
     [application].compose_files are additions: an overlay it needs (gpu)
     or a service it brings (webui). Appended in order, so an overlay
-    lands after the file it overlays.
+    lands after the file it overlays. One that asks for a database adds
+    the server that holds it.
     """
     names = list(config["platform"]["compose_files"])
 
     for name in setting(config, "application", "compose_files", []):
         if name not in names:
             names.append(name)
+
+    if needs_database_server(config) and "databases" not in names:
+        names.append("databases")
+
+    return names
+
+
+def application_compose_files(config: dict) -> list[str]:
+    """Compose files describing one application's own containers.
+
+    Not configurable: an application is one service definition,
+    parameterised through the environment, with an overlay for each
+    thing it asks the platform for.
+    """
+    names = ["executor"]
+
+    if setting(config, "application", "database"):
+        names.append("executor-database")
+
+    if needs_database_server(config):
+        names.append("database-setup")
 
     return names
 
@@ -233,7 +260,7 @@ def run_application_compose(
         application_dir, config, extra_args,
         env=env,
         project=application_project(name),
-        compose_file_names=APPLICATION_COMPOSE_FILES,
+        compose_file_names=application_compose_files(config),
     )
 
 

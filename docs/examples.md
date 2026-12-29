@@ -53,6 +53,7 @@ Each request's identifier is a hash of its contents, so a re-run only submits wo
 |---|---|
 | `chat` | a chat interface over your local models, with retrieval from uploaded documents |
 | `hello-tools` | an HTTP API with two operations, one of them offered as a tool; it uses no models |
+| `hello-database` | a guest book kept in the application's own Postgres database; it uses no models |
 | `simple-rag` | question answering over a folder of documents |
 | `scraper` | a browser-driven collection pipeline with its own container image |
 

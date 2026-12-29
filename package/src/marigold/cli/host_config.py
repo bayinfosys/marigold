@@ -29,7 +29,7 @@ Sections, one per layer:
                  compose file names them
 
 Secrets stay in the shell environment and never go in this file:
-HF_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION,
+HF_TOKEN, MARIGOLD_APP_DATABASE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION,
 AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_CONNECTION_STRING.
 
 This module imports nothing from the rest of the CLI, so every other
@@ -51,6 +51,7 @@ from marigold.core.model_settings import HostModelSettings
 
 HOST_CONFIG_NAME = "marigold-host.toml"
 HOST_CONFIG_ENV = "MARIGOLD_HOST_CONFIG"
+APP_DATABASE_ENV = "MARIGOLD_APP_DATABASE"
 DEFAULT_HOST_CONFIG_PATH = Path.home() / ".marigold" / HOST_CONFIG_NAME
 DEFAULT_CACHE_DIR = Path.home() / ".marigold" / "cache"
 
@@ -250,6 +251,10 @@ class ResourcesSection(_Section):
         default_factory=lambda: ServiceLimits(memory="1g"),
         description="The platform Postgres.",
     )
+    databases: ServiceLimits = Field(
+        default_factory=lambda: ServiceLimits(memory="1g"),
+        description="The Postgres server for applications, when one asks for a database.",
+    )
     webui: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="2g"),
         description="Open WebUI, when an application adds it.",
@@ -334,7 +339,7 @@ class HostConfig(_Section):
         if self.storage.region:
             env["AWS_DEFAULT_REGION"] = self.storage.region
 
-        for service in ("executor", "worker", "api", "postgres", "webui"):
+        for service in ("executor", "worker", "api", "postgres", "databases", "webui"):
             limits: ServiceLimits = getattr(self.resources, service)
             prefix = f"MARIGOLD_{service.upper()}"
             # Docker reads 0 as no limit for memory and CPUs, -1 for pids.
@@ -376,9 +381,10 @@ def reserved_variables() -> frozenset[str]:
     over the host's, so a reserved name would let an application replace
     a platform setting such as MARIGOLD_MODEL_SETTINGS. AWS_DEFAULT_REGION
     is reserved although compose_env() sets it only when [storage] region
-    is set.
+    is set. APP_DATABASE_ENV is read from the shell alone, so a value in
+    a config file would have no effect.
     """
-    return frozenset(HostConfig().compose_env("")) | {"AWS_DEFAULT_REGION"}
+    return frozenset(HostConfig().compose_env("")) | {"AWS_DEFAULT_REGION", APP_DATABASE_ENV}
 
 
 def check_environment(environment: dict, source) -> None:
@@ -388,7 +394,7 @@ def check_environment(environment: dict, source) -> None:
     if reserved:
         raise ValueError(
             f"{source}: [environment] cannot set {', '.join(reserved)}: "
-            "the platform sets them from marigold-host.toml"
+            "the platform sets them from marigold-host.toml or the shell"
         )
 
 

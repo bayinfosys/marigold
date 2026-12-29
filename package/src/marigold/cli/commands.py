@@ -17,7 +17,7 @@ import httpx
 
 from marigold.core import model_cache
 
-from marigold.cli import applications, archives, manifest, registries, registry
+from marigold.cli import applications, archives, databases, manifest, registries, registry
 from marigold.cli.registry_config import REGISTRY_CONFIG_NAME, load_registry_config
 from marigold.cli.compose import (
     DEFAULT_EXECUTION_IMAGE,
@@ -29,6 +29,7 @@ from marigold.cli.compose import (
     default_tag,
     execution_command,
     execution_image,
+    needs_database_server,
     platform_compose_files,
     platform_env,
     run_application_compose,
@@ -48,7 +49,7 @@ from marigold.cli.config import (
     merge_config,
     setting,
 )
-from marigold.cli.host_config import HOST_CONFIG_ENV, HOST_CONFIG_NAME
+from marigold.cli.host_config import APP_DATABASE_ENV, HOST_CONFIG_ENV, HOST_CONFIG_NAME
 from marigold.cli.paths import (
     cache_dir_from_config,
     cache_dir_from_system_config,
@@ -216,6 +217,13 @@ def _print_effective_config(application_dir: Path, config: dict, env: dict):
     print(f"  image            : {env.get('MARIGOLD_EXECUTION_IMAGE')}", file=sys.stderr)
     print(f"  command          : {env.get('MARIGOLD_EXECUTION_COMMAND', '(image default)')}", file=sys.stderr)
 
+    if setting(config, "application", "database"):
+        source = (
+            f"the one in {APP_DATABASE_ENV}" if databases.external_url()
+            else f"'{setting(config, 'application', 'name')}' on this host"
+        )
+        print(f"  database         : {source}", file=sys.stderr)
+
     if "HF_TOKEN" in env:
         print("  HF_TOKEN         : from environment", file=sys.stderr)
 
@@ -237,10 +245,14 @@ def _start_platform(application_dir: Path | None, config: dict, env: dict) -> in
     orphan. Removal belongs to `application stop` and `platform stop`.
     COMPOSE_IGNORE_ORPHANS keeps compose from warning about them.
     """
-    ensure_cache_layout(cache_dir_from_config(config))
+    cache_dir = cache_dir_from_config(config)
+    ensure_cache_layout(cache_dir)
 
     names = platform_compose_files(config)
     env = {**env, "COMPOSE_IGNORE_ORPHANS": "true"}
+
+    if "databases" in names:
+        env.update(databases.server_env(cache_dir))
 
     returncode = run_compose(
         application_dir, config, ["up", "-d"],
@@ -330,6 +342,13 @@ def _start_application(application_dir: Path, config: dict, env: dict) -> int:
     name = env["MARIGOLD_APPLICATION_NAME"]
     outputs = Path(env["MARIGOLD_APPLICATIONS_DIR"]) / name / "outputs"
     outputs.mkdir(parents=True, exist_ok=True)
+
+    if needs_database_server(config):
+        env = {**env, **databases.application_env(
+            cache_dir_from_config(config), setting(config, "application", "name")
+        )}
+    elif setting(config, "application", "database"):
+        env = {**env, "MARIGOLD_APPLICATION_DATABASE_URL": databases.external_url()}
 
     print(f"\nmarigold: starting application '{name}'", file=sys.stderr)
 

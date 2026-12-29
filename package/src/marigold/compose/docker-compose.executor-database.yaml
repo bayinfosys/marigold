@@ -1,0 +1,7 @@
+# Overlay on docker-compose.executor.yaml, for an application with
+# `database = true`: where its database is.
+
+services:
+  executor:
+    environment:
+      DATABASE_URL: ${MARIGOLD_APPLICATION_DATABASE_URL:-}

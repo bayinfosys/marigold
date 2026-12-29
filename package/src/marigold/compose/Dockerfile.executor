@@ -1,4 +1,5 @@
-# The images applications run in. Both hold Python and httpx.
+# The images applications run in. Both hold Python, httpx
+# and psycopg, for an application with a database.
 #
 #   python      code that runs and calls the platform: jobs, agents, tests
 #   python-api  code that also serves an HTTP API of its own

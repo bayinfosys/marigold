@@ -19,7 +19,7 @@ CACHE_SUBDIRS = {
 # here as the host user before compose runs: a bind mount whose source
 # is missing makes Docker create it, and its parents, owned by root,
 # which leaves the rest of the cache unwritable to the CLI.
-SERVICE_SUBDIRS = ("data/postgres", "data/webui")
+SERVICE_SUBDIRS = ("data/postgres", "data/webui", "data/databases")
 
 # Inside the applications directory, anything that is not one
 # application's own directory starts with an underscore or contains a

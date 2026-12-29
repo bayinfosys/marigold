@@ -212,20 +212,6 @@ downloads: in CI, and while developing an application.
 - an end-to-end test in CI: install, populate, start, request, stop,
   with two applications sharing the platform
 
-## Application database
-
-An application that asks for a database receives `DATABASE_URL`.
-
-- `database = true` under `[application]`
-- a second Postgres server for applications, in its own compose file,
-  started when first needed; the platform's server stays off the
-  application network
-- one database and one role per application, with no access to others
-- a `database_url` set by the host for an application takes precedence
-- pgvector is available
-- acceptance: two applications each keep data across a stop and start,
-  and neither can read the other's
-
 ## Host MCP server
 
 The host is an MCP server whose tools are the applications running on

@@ -1,0 +1,40 @@
+# Postgres for applications: one server, with a database and a role for
+# each application that asks for one.
+#
+# It joins the platform when the first such application starts, and stays
+# until `marigold platform stop`. The platform's own Postgres is a
+# separate server on marigold-core, which no application reaches.
+#
+# The administrator's password is made by the CLI (cli/databases.py) and
+# given to this service and to database-setup. An application receives
+# its own role's and no other.
+
+services:
+  databases:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: marigold_admin
+      POSTGRES_PASSWORD: ${MARIGOLD_DATABASES_PASSWORD:-}
+    volumes:
+      - type: bind
+        source: ${MARIGOLD_CACHE_DIR:-~/.marigold/cache}/data/databases
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    healthcheck:
+      # Over TCP: the server that runs while a new data directory is set
+      # up answers on its socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U marigold_admin"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    labels:
+      - "svc.marigold.description=Databases for applications"
+    mem_limit: ${MARIGOLD_DATABASES_MEMORY:-1g}
+    cpus: ${MARIGOLD_DATABASES_CPUS:-0}
+    pids_limit: ${MARIGOLD_DATABASES_PIDS:--1}
+    networks: [applications]
+
+networks:
+  applications:
+    name: marigold-applications

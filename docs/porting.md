@@ -25,7 +25,8 @@ account unchanged.
 | a machine-learning container: CLIP, captions, faces, OCR | the typed routes: `/embed/image`, `/gen/img2txt`, `/eval/image`, and the rest in [Model types](model-types.md) |
 | models downloaded at start-up | `models.yaml`, downloaded by `marigold cache populate` |
 | a GPU reserved by the application | nothing: the platform's workers own the GPUs |
-| its own database | its own database, kept in the application's directory |
+| its own Postgres | `database = true`, which gives it a database and `DATABASE_URL`; see [Building](building.md#database) |
+| a database in a file, such as SQLite | the same file, kept in `/outputs` |
 
 ## Steps
 

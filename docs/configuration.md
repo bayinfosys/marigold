@@ -157,6 +157,16 @@ The platform Postgres.
 | `cpus` | unset | CPU limit, in cores. Unset means no limit. |
 | `pids` | unset | Process and thread limit. Unset means no limit. |
 
+#### `[resources.databases]`
+
+The Postgres server for applications, when one asks for a database.
+
+| Key | Default | Description |
+|---|---|---|
+| `memory` | `"1g"` | Memory limit, such as '4g'. Unset means no limit. |
+| `cpus` | unset | CPU limit, in cores. Unset means no limit. |
+| `pids` | unset | Process and thread limit. Unset means no limit. |
+
 #### `[resources.webui]`
 
 Open WebUI, when an application adds it.
@@ -238,6 +248,32 @@ The CLI passes `[models]` to the worker and the cache container as
 `MARIGOLD_MODEL_SETTINGS`. A compose run without the CLI carries no
 host settings, and each model loads with its application's settings.
 
+## Application databases
+
+Two settings decide which database an application gets:
+
+| `database` in marigold.toml | `MARIGOLD_APP_DATABASE` in the shell | The application's `DATABASE_URL` |
+|---|---|---|
+| `true` | unset | a database of its own on this host, created when missing |
+| `true` | a connection string | that connection string, as written |
+| unset or `false` | either | not set: the application has no database |
+
+```sh
+MARIGOLD_APP_DATABASE="postgresql://user:password@db.example.internal:5432/my_app" \
+    marigold application start my-app
+```
+
+The variable is read by `application start` and is for the application
+being started, so give it on the command, as here. Exported, it sends
+every application started from that shell to the one database. It is not
+remembered: without it, the next start uses the database on this host.
+`application start` prints which one it used.
+
+With a connection string the platform starts no server and creates
+nothing: the database and its role must exist, with the `vector`
+extension if the application uses it. `[database]` above is the
+platform's own database.
+
 ## Secrets
 
 Credentials never go in `marigold-host.toml`. The CLI passes these
@@ -246,6 +282,7 @@ from the shell environment to the containers that need them:
 | Variable | Used for |
 |---|---|
 | `HF_TOKEN` | gated or private Hugging Face models, during `cache populate` |
+| `MARIGOLD_APP_DATABASE` | an application's database elsewhere, during `application start` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | `outputs = "s3"` |
 | `AZURE_STORAGE_ACCOUNT` | `outputs = "azure"`, with a managed identity |
 | `AZURE_STORAGE_CONNECTION_STRING` | `outputs = "azure"`, with a connection string |

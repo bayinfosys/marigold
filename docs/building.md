@@ -40,11 +40,12 @@ EXAMPLE_SETTING = "value"
 
 | Key | Required | Meaning |
 |---|---|---|
-| `[application].name` | to package | lowercase letters and digits, single hyphens between them |
+| `[application].name` | to package | lowercase letters and digits, single hyphens between them, at most 59 characters |
 | `[application].description` | no | shown in registry listings and catalogue pages |
 | `[application].models_yaml` | no | model files to read, relative to the application root; default `["models.yaml"]` |
 | `[application].compose_files` | no | platform services the application adds, such as `["webui"]` |
 | `[application].requires` | no | other applications this one uses, as `name>=version`, installed with it |
+| `[application].database` | no | `true` gives the application a Postgres database, [below](#database) |
 | `[application.urls]` | no | links shown on the catalogue page, such as `repository` |
 | `[application.endpoint]` | no | the HTTP API the application serves, [below](#endpoint) |
 | `[execution].command` | no | the command the instance runs, as a list; default the image's |
@@ -69,7 +70,7 @@ publishes two:
 
 | Image | For | Holds |
 |---|---|---|
-| `ghcr.io/bayinfosys/marigold-executor-python` | code that runs and calls the platform; the default | Python 3.12, `httpx` |
+| `ghcr.io/bayinfosys/marigold-executor-python` | code that runs and calls the platform; the default | Python 3.12, `httpx`, `psycopg` |
 | `ghcr.io/bayinfosys/marigold-executor-python-api` | code that serves an [endpoint](#endpoint) | the same, with `fastapi` and `uvicorn` |
 
 Running straight from a directory, the directory name stands in for a
@@ -132,6 +133,35 @@ another image, set these yourself: the prefix is removed before the
 application sees a request, and arrives as `X-Forwarded-Prefix`.
 
 `hello-tools` in the [examples](examples.md) registry is a complete
+application of this kind.
+
+### Database
+
+```toml
+[application]
+name = "my-app"
+database = true
+```
+
+The application receives `DATABASE_URL`, the address of a Postgres 17
+database of its own, with the [pgvector](https://github.com/pgvector/pgvector)
+extension enabled:
+
+- the database is named after the application, and every instance of the
+  application uses it
+- it is there before the code starts, empty the first time; the
+  application creates its own tables
+- it is kept when the application stops, is upgraded or is uninstalled
+- no other application can connect to it, and it holds nothing of the
+  platform's
+
+Whoever starts the application may point it at another database, with
+[`MARIGOLD_APP_DATABASE`](configuration.md#application-databases). The
+code reads `DATABASE_URL` either way. A connection string in
+`marigold.toml` is refused, since that file is published with the
+application.
+
+`hello-database` in the [examples](examples.md) registry is a complete
 application of this kind.
 
 ## models.yaml
@@ -232,10 +262,11 @@ A setting applies to the model that declares it and to no other.
 | `MARIGOLD_APPLICATION_NAME` | the application name |
 | `MARIGOLD_APPLICATION_ID` | the instance identity; equal to the name for a single instance |
 | `LOG_LEVEL` | from the host, default `INFO` |
+| `DATABASE_URL` | the application's own database, with `database = true` |
 | anything in `[environment]` | as declared |
 
 **Network**: the `marigold-applications` network. The API is reachable;
-Postgres, the worker and the cache container are not.
+the platform's Postgres, the worker and the cache container are not.
 
 **Lifecycle**: `restart: "no"`. A script that exits stays exited, with
 its exit code visible in `marigold application status`. A long-running
@@ -311,7 +342,6 @@ current.
 - Model placeholders: `$name` in model fields, with defaults in `models.yaml` and overrides at start.
 - Runs: a runs API, run records, and a handler interface for applications that serve many requests.
 - Interpreted applications: Prompt and PromptLoop kinds defined by role files.
-- An application database, requested like `webui`.
 - Instance expansion: several containers from one application, parameterised by a list or a seed (`MARIGOLD_INSTANCE_SEED`), up to `max_count`.
 - `--attach`, so `application start` returns the application's exit code.
 - Limits on archive size and member count at extraction.

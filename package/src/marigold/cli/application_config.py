@@ -3,8 +3,8 @@
 An application config has three sections:
 
     [application]  identity and contents: name, description,
-                   models_yaml, compose_files, requires, and the
-                   endpoint its code serves
+                   models_yaml, compose_files, requires, database,
+                   and the endpoint its code serves
     [execution]    the application's containers: name, image, command
     [environment]  compose variables, received by a service whose
                    compose file names them
@@ -23,16 +23,28 @@ form. canonical_name() is for lookups, where a user typing
 import re
 
 from packaging.requirements import InvalidRequirement, Requirement
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from marigold.core.instances import Endpoint
 
-from .host_config import check_environment
+from .databases import SCHEMES
+from .host_config import APP_DATABASE_ENV, check_environment
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _SEPARATORS = re.compile(r"[-_.]+")
 
 REGISTRY_SCHEMES = ("http://", "https://")
+
+# An instance answers on the network as app-<name>, and a host name's
+# parts are at most 63 characters.
+MAX_NAME_LENGTH = 59
 
 
 def canonical_name(name: str) -> str:
@@ -43,6 +55,11 @@ def canonical_name(name: str) -> str:
 def check_name(name: str) -> str:
     """A declared name, unchanged, or an error giving its normal form."""
     name = str(name)
+
+    if len(name) > MAX_NAME_LENGTH:
+        raise ValueError(
+            f"name '{name}' has {len(name)} characters; the most is {MAX_NAME_LENGTH}"
+        )
 
     if NAME_RE.match(name):
         return name
@@ -106,11 +123,32 @@ class ApplicationSection(_Section):
     requires: list[str] = []
     urls: dict[str, str] = {}
     endpoint: EndpointSection | None = None
+    database: bool = False
 
     @field_validator("name", mode="before")
     @classmethod
     def _name(cls, value):
         return None if value is None else check_name(value)
+
+    @field_validator("database", mode="before")
+    @classmethod
+    def _database(cls, value):
+        """A connection string holds a password and names one host's
+        server, and marigold.toml is published with the application."""
+        if isinstance(value, str) and value.startswith(SCHEMES):
+            raise ValueError(
+                "write database = true here, and give the connection string "
+                f"to `application start` in the shell, as {APP_DATABASE_ENV}"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def _database_name(self):
+        """The database is named after the application, so its data is
+        found again wherever the application's folder is."""
+        if self.database and not self.name:
+            raise ValueError("database = true needs name")
+        return self
 
     @field_validator("requires")
     @classmethod

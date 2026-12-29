@@ -140,9 +140,9 @@ the API authenticates callers and sets it.
 | Network | Members | Purpose |
 |---|---|---|
 | `marigold-core` | postgres, worker, cache-init, api | platform internals |
-| `marigold-applications` | api, every instance | the only route from an application to the platform |
+| `marigold-applications` | api, databases, every instance | the only route from an application to the platform |
 
-Postgres publishes no port on the host. Containers on `marigold-core`
+The platform's Postgres publishes no port on the host. Containers on `marigold-core`
 reach it as `postgres:5432`; nothing else can. For a shell:
 
     docker compose -p marigold exec postgres psql -U marigold
@@ -155,6 +155,15 @@ Each instance answers there as `app-<name>`, which is how the API
 reaches it. The platform holds no record of instances: the CLI starts
 and stops them through Docker, and the API finds out whether one is
 running by looking for that name.
+
+`databases` is a second Postgres server, for applications. It joins the
+platform when an application with `database = true` starts, and stays
+until `platform stop`. Each application has a database and a role of its
+own name there, and no role may connect to another's database. The two
+servers share nothing: heavy queries or a crash on one leave the other
+alone. For a shell:
+
+    docker compose -p marigold exec databases psql -U marigold_admin <application>
 
 Both networks are created by the platform's compose file with fixed
 names, and joined as external by the executor's, which is how two
@@ -172,6 +181,7 @@ compose projects share them.
 | `data/applications/<name>/outputs` | -- | -- | -- | read-write (`/outputs`) |
 | `data/outputs`, `data/tmp` | -- | read-write | -- | -- |
 | `data/postgres` | -- | -- | -- | -- (postgres only) |
+| `data/databases` | -- | -- | -- | -- (databases only) |
 
 The CLI, on the host, writes under `data/applications`: the installed
 index (`installed.json`), the archives (`_archives/`) and the extracted
@@ -195,11 +205,12 @@ directory only with the platform stopped (`marigold platform stop`).
 | `data/postgres` | the platform database: the catalogue and failure marks, queues, results, usage, worker environments, lifecycle events | loses queued requests, results, usage and event history. The next start creates empty tables, and `cache populate` re-registers each application's models without downloading them |
 | `data/models` | downloaded weights, shared by every application | removes every model. Catalogue rows remain and their loads fail; `cache populate` downloads each application's models again |
 | `data/applications` | the installed index (`installed.json`), archives (`_archives/`), extracted trees (`_src/`) and each application's `outputs/` | uninstalls every application and removes its outputs. Cached models and catalogue rows remain; reinstall each application |
+| `data/databases`, `data/databases.key` | the applications' databases, and the key their passwords are made from | loses every application's database. Delete both together: a new key does not open the old data |
 | `data/webui` | Open WebUI's own database: chats, users, settings | resets Open WebUI to a first start |
 | `data/outputs` | binary inference outputs | breaks `GET /output/.../{field}` for every completed job that wrote one |
 | `data/tmp` | worker offload space | nothing a stopped worker needs |
 
-`data/postgres` and `data/webui` belong to the users those containers
+`data/postgres`, `data/databases` and `data/webui` belong to the users those containers
 run as, so deleting them takes `sudo`.
 
 ### Resetting the database
