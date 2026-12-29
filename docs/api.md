@@ -12,12 +12,33 @@ The platform API answers at `http://localhost:8000` on the host, and at
 
 ## Submitting and polling
 
-Every submission route -- `/embed/...`, `/eval/...` and `/gen/...`, one
-per [model type](model-types.md) -- takes a JSON body with `model` and
-the type's fields, and returns a `message_id` with a `Location` header
-naming the poll route. Polling `GET /output/{mode}/{task}/{message_id}`
-returns 202 until the job is terminal, then 200 with `status` of
-`complete` or `error`.
+A model has one address, `/models/{model_type}/{model_name}`: `GET`
+describes it, and `POST` sends it work.
+
+```sh
+curl -si http://localhost:8000/models/instruct/qwen/qwen3-0.6b \
+  -H 'Content-Type: application/json' \
+  -d '{"messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+The body holds the fields of its [model type](model-types.md). The
+answer has a `message_id`, and a `Location` header naming the output,
+`/outputs/{message_id}`:
+
+| Route | Does |
+|---|---|
+| `GET /outputs/{message_id}` | 202 until the work ends, then 200 with `status` of `complete` or `error`, and the `result` |
+| `GET /outputs/{message_id}/{field}` | the bytes of an image, audio or video |
+| `DELETE /outputs/{message_id}` | forgets the output |
+
+`message_id` is a hash of what was sent: the model type, the model's
+name and the body. The same submission gives the same `message_id` and
+the stored output, and a change to any of them is new work. The body may
+repeat the name as `model`, which then has to match the path.
+
+The hash knows a model by its name alone. After replacing a model's
+weights or changing its settings under the same name, delete the stored
+output or send a `nonce`.
 
 Two fields on every request matter to applications:
 
@@ -36,7 +57,7 @@ model, polls, and exits 0 only if every tested model completed.
 
 A completed job with binary outputs returns references under
 `outputs`, each with `path`, `mimetype`, `bytes` and `sha256`. The
-bytes come from `GET /output/{mode}/{task}/{message_id}/{field}`; the
+bytes come from `GET /outputs/{message_id}/{field}`; the
 reference's `sha256` checks what arrived. Where they are stored is set
 in [Configuration](configuration.md).
 
@@ -45,12 +66,8 @@ in [Configuration](configuration.md).
 | Route | Returns |
 |---|---|
 | `GET /models` | every model in the catalogue |
-| `GET /models/{model_type}/{model_name}` | one model, with its settings, recent events and usage |
-
-Each entry has a `route`, the path that takes requests for the model,
-such as `/gen/instruct`. A client that reads it there serves model types
-added later without a change of its own. `route` is null for a type that
-has none.
+| `GET /models/{model_type}` | the models of one type |
+| `GET /models/{model_type}/{model_name}` | one model, with the input it takes, its settings, recent events and usage |
 
 A model appears in the catalogue once `marigold cache populate` has
 downloaded it.
@@ -62,7 +79,8 @@ with `failed_reason` set while the model is marked failed, and five
 fields that describe what the model takes, what applies to it, what has
 happened to it and what it costs to run:
 
-- `request` -- the JSON Schema of the body that `route` takes.
+- `request` -- the JSON Schema of the body to `POST` to it; null for a
+  type that takes no submissions.
 - `settings` -- every setting a load of the model resolves, each with
   its value and the level it came from: `default`, `application`,
   `host`, `host type` or `host name` (see
@@ -96,7 +114,6 @@ happened to it and what it costs to run:
   "name": "qwen/qwen3-8b",
   "type": "instruct",
   "failed_reason": null,
-  "route": "/gen/instruct",
   "settings": {
     "load_in_4bit": {"value": true, "source": "host"},
     "low_cpu_mem_usage": {"value": true, "source": "default"},

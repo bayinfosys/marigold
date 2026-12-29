@@ -3,7 +3,7 @@
 An application config has three sections:
 
     [application]  identity and contents: name, description,
-                   models_yaml, compose_files, requires, database,
+                   marigold_version, models_yaml, compose_files, requires, database,
                    and the endpoint its code serves
     [execution]    the application's containers: name, image, command
     [environment]  compose variables, received by a service whose
@@ -23,6 +23,7 @@ form. canonical_name() is for lookups, where a user typing
 import re
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.version import InvalidVersion, Version
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -118,6 +119,7 @@ class EndpointSection(Endpoint):
 class ApplicationSection(_Section):
     name: str | None = None
     description: str | None = None
+    marigold_version: str | None = None
     models_yaml: list[str] = ["models.yaml"]
     compose_files: list[str] = []
     requires: list[str] = []
@@ -129,6 +131,15 @@ class ApplicationSection(_Section):
     @classmethod
     def _name(cls, value):
         return None if value is None else check_name(value)
+
+    @field_validator("marigold_version")
+    @classmethod
+    def _marigold_version(cls, value):
+        try:
+            Version(value or "0")
+        except InvalidVersion:
+            raise ValueError(f"'{value}' is not a version, such as 0.9.0") from None
+        return value
 
     @field_validator("database", mode="before")
     @classmethod
@@ -164,6 +175,15 @@ class ApplicationSection(_Section):
             if not url.startswith(REGISTRY_SCHEMES):
                 raise ValueError(f"urls.{key}: '{url}' must be http:// or https://")
         return value
+
+
+def version_note(written_for: str | None, installed: str) -> str | None:
+    """What to tell someone installing an application written for another
+    minor version of marigold, or None when there is nothing to say."""
+    if written_for is None or Version(written_for).release[:2] == Version(installed).release[:2]:
+        return None
+
+    return f"written for marigold {written_for}; this is {installed}"
 
 
 class ExecutionSection(_Section):

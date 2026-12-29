@@ -36,11 +36,13 @@ from marigold.cli.compose import (
     run_compose,
     run_project_compose,
 )
+from marigold.cli.application_config import version_note
 from marigold.cli.config import (
     APPLICATION_CONFIG_NAME,
     host_config_path,
     host_dict,
     host_keys_set,
+    load_application_config,
     load_application_toml,
     load_config,
     load_host_config,
@@ -533,6 +535,12 @@ def cmd_application_install(args):
             f"({manifest.short(previous.get('manifest', ''))})",
             file=sys.stderr,
         )
+
+    config = load_application_config(root / APPLICATION_CONFIG_NAME)
+    note = version_note(config.application.marigold_version, marigold_version())
+
+    if note:
+        print(f"marigold: warning: {name} is {note}", file=sys.stderr)
 
     print(f"installed {name} {record['version']}")
     if record.get("registry"):

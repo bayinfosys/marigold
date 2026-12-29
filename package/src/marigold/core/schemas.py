@@ -86,7 +86,7 @@ class SubmissionResponse(BaseModel):
 
 
 class PollResponse(BaseModel, Generic[T]):
-    """Returned by all GET /output/{mode}/{task}/{message_id} endpoints.
+    """Returned by GET /outputs/{message_id}.
 
     The HTTP status describes the poll, not the job: 202 while pending,
     200 once terminal, 404 for an unknown message_id. A job that failed
@@ -143,7 +143,10 @@ class EncryptionParams(BaseModel):
 class ModelRequest(BaseModel):
     """Common fields present on every model request."""
 
-    model: str = Field(..., description="HuggingFace model identifier")
+    model: Optional[str] = Field(
+        None,
+        description="the model's name; the path gives it, and it may be repeated here",
+    )
     seed: Optional[int] = Field(None, description="random seed for reproducible outputs")
     nonce: Optional[str] = Field(None, description="cache busting random field")
     encrypt: Optional[EncryptionParams] = Field(None, description="encryption method and key")
@@ -156,8 +159,8 @@ class ModelRequest(BaseModel):
 
     @field_validator("model")
     @classmethod
-    def normalise_model_name(cls, v: str) -> str:
-        return v.lower()
+    def normalise_model_name(cls, v: Optional[str]) -> Optional[str]:
+        return v.lower() if v else None
 
 
 # ---------------------------------------------------------------------------

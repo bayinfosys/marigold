@@ -1,4 +1,9 @@
-"""Output polling, deletion, and binary retrieval routes."""
+"""Outputs: /outputs/{message_id}.
+
+message_id is the content hash of a submission: its model type and its
+body, which holds the model's name. Sending the same submission again
+gives the same message_id, and the stored output.
+"""
 
 import posixpath
 
@@ -18,14 +23,12 @@ def _error(code: int, message: str) -> JSONResponse:
 
 
 @router.get(
-    "/output/{mode}/{task}/{message_id}",
-    description="poll for the status and result of a submitted job",
+    "/outputs/{message_id}",
+    description="the output of a submission, or its status until there is one",
     response_model=PollResponse,
 )
 async def poll_result(
     request: Request,
-    mode: str,
-    task: str,
     message_id: str,
     user=Security(apikey_auth),
 ):
@@ -38,14 +41,12 @@ async def poll_result(
 
 
 @router.delete(
-    "/output/{mode}/{task}/{message_id}",
-    description="delete a cached job result",
+    "/outputs/{message_id}",
+    description="delete a stored output",
     response_model=DeleteCacheResponse,
 )
 async def delete_result(
     request: Request,
-    mode: str,
-    task: str,
     message_id: str,
     user=Security(apikey_auth),
 ):
@@ -58,13 +59,11 @@ async def delete_result(
 
 
 @router.get(
-    "/output/{mode}/{task}/{message_id}/{field}",
-    description="retrieve a named binary output of a completed job",
+    "/outputs/{message_id}/{field}",
+    description="one binary field of an output, such as an image",
 )
 async def get_output(
     request: Request,
-    mode: str,
-    task: str,
     message_id: str,
     field: str,
     user=Security(apikey_auth),

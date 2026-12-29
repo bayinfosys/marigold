@@ -22,7 +22,7 @@ account unchanged.
 | In the application | On Marigold |
 |---|---|
 | a bundled model server (Ollama, llama.cpp, vLLM) | the OpenAI-compatible endpoints, `/v1/chat/completions` and `/v1/embeddings` |
-| a machine-learning container: CLIP, captions, faces, OCR | the typed routes: `/embed/image`, `/gen/img2txt`, `/eval/image`, and the rest in [Model types](model-types.md) |
+| a machine-learning container: CLIP, captions, faces, OCR | the models of a type, at `/models/{type}/{name}`; [Model types](model-types.md) lists the types |
 | models downloaded at start-up | `models.yaml`, downloaded by `marigold cache populate` |
 | a GPU reserved by the application | nothing: the platform's workers own the GPUs |
 | its own Postgres | `database = true`, which gives it a database and `DATABASE_URL`; see [Building](building.md#database) |

@@ -59,20 +59,6 @@ class ModelType(StrEnum):
     IMG23D           = "img23d"
 
 
-class ModelMode(Enum):
-    """Top-level API grouping.
-
-    Determines the URL prefix and the generic poll/delete route namespace:
-        /embed/{task}/{message_id}
-        /eval/{task}/{message_id}
-        /gen/{task}/{message_id}
-    """
-
-    EMBED = "embed"
-    EVAL  = "eval"
-    GEN   = "gen"
-
-
 _EXTENSIONS = {
     "application/json":  "json",
     "text/plain":        "txt",

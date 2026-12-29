@@ -17,7 +17,7 @@ and end fields. Compatible with NER and PII detection models.
     dslim/bert-large-NER
 
 Both categories share the same model type (text-eval), request model
-(EvalTextRequest), and route (/eval/text). The caller distinguishes the
+(EvalTextRequest), and model type. The caller distinguishes the
 two output shapes by the presence of entity_group vs label on each item.
 """
 

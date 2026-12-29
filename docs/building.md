@@ -42,6 +42,7 @@ EXAMPLE_SETTING = "value"
 |---|---|---|
 | `[application].name` | to package | lowercase letters and digits, single hyphens between them, at most 59 characters |
 | `[application].description` | no | shown in registry listings and catalogue pages |
+| `[application].marigold_version` | no | the version of marigold the application was written for, such as `"0.9.0"`; installing it on another minor version gives a warning |
 | `[application].models_yaml` | no | model files to read, relative to the application root; default `["models.yaml"]` |
 | `[application].compose_files` | no | platform services the application adds, such as `["webui"]` |
 | `[application].requires` | no | other applications this one uses, as `name>=version`, installed with it |

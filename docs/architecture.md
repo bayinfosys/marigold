@@ -209,7 +209,7 @@ directory only with the platform stopped (`marigold platform stop`).
 | `data/applications` | the installed index (`installed.json`), archives (`_archives/`), extracted trees (`_src/`) and each application's `outputs/` | uninstalls every application and removes its outputs. Cached models and catalogue rows remain; reinstall each application |
 | `data/databases`, `data/databases.key` | the applications' databases, and the key their passwords are made from | loses every application's database. Delete both together: a new key does not open the old data |
 | `data/webui` | Open WebUI's own database: chats, users, settings | resets Open WebUI to a first start |
-| `data/outputs` | binary inference outputs | breaks `GET /output/.../{field}` for every completed job that wrote one |
+| `data/outputs` | binary inference outputs | breaks `GET /outputs/{message_id}/{field}` for every completed job that wrote one |
 | `data/tmp` | worker offload space | nothing a stopped worker needs |
 
 `data/postgres`, `data/databases` and `data/webui` belong to the users those containers
@@ -267,7 +267,7 @@ sequenceDiagram
     participant P as postgres
     participant W as worker
 
-    C->>A: POST /{mode}/{task}
+    C->>A: POST /models/{type}/{name}
     A->>P: check results cache
     A->>P: write status=queued, enqueue
     A-->>C: 200 {message_id}, Location

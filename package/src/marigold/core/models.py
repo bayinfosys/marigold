@@ -66,7 +66,7 @@ class OutputReference(BaseModel):
     """Reference to a binary output in the object store.
 
     Returned in model responses in place of inline binary data. Fetch the
-    bytes from GET /output/{mode}/{task}/{message_id}/{field}.
+    bytes from GET /outputs/{message_id}/{field}.
 
     Key schema: outputs/{model_type}/{message_id}_{field_name}.{ext}
     """
@@ -100,7 +100,7 @@ class InstructMessageImageContent(BaseModel):
     NOTE: accepted by this schema but not implemented. models/instruct.py
     never decodes or forwards image content -- its loader
     (AutoModelForCausalLM + AutoTokenizer) has no vision capability. For
-    image input today, use /gen/img2txt (single image + prompt, no chat
+    image input today, use the img2txt model type (single image + prompt, no chat
     history) instead. See TODO.md, "No multimodal chat".
     """
     image: str = Field(..., description="base64 encoded image prompt")

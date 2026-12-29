@@ -290,7 +290,7 @@ from the shell environment to the containers that need them:
 ## Output storage
 
 Images, audio and video are stored as objects and served by the API at
-`GET /output/{mode}/{task}/{message_id}/{field}`. `[storage] outputs`
+`GET /outputs/{message_id}/{field}`. `[storage] outputs`
 chooses the store:
 
 ```toml

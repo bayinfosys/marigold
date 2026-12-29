@@ -206,7 +206,7 @@ def _check_tool_choice(tool_choice: str | dict | None) -> None:
 
 
 def _to_instruct_message(m: ChatMessage) -> dict:
-    """An OpenAI ChatMessage as the dict /gen/instruct's InstructMessage expects.
+    """An OpenAI ChatMessage as the dict InstructMessage expects.
 
     Tool calls are validated here, so a malformed call is a 400 now
     rather than a failed job later.

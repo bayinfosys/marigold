@@ -24,10 +24,14 @@ def handle_submission(
 ) -> tuple[int, dict]:
     """Validate, deduplicate, and enqueue a model request.
 
-    model_type comes from the route that was called (/gen/instruct fixes
-    it to ModelType.INSTRUCT before this function ever runs) -- it is not
-    derived from model_name, since the catalogue key is (model_type,
-    model_name) together, not name alone.
+    model_type comes from the route that was called -- it is not derived
+    from model_name, since the catalogue key is (model_type, model_name)
+    together, not name alone.
+
+    The message_id is a hash of the type and the body, and the body names
+    the model. The type is in it because several types take the same body:
+    an image for one model is a different job as image-embedding and as
+    image-eval.
 
     A model the worker has failed to load is rejected with 409 rather
     than queued. 409 says the request conflicts with the state of the
@@ -47,7 +51,7 @@ def handle_submission(
         return 400, {"status": "error", "message": "model field required"}
 
     model_name = model_name.lower()
-    body_hash = md5(str(body).encode()).hexdigest()
+    body_hash = md5(f"{model_type.value}{body}".encode()).hexdigest()
     message_id = "API#" + body_hash
 
     existing = results_cache.get_status(user_id, message_id)

@@ -1,7 +1,7 @@
-"""API catalogue routes: the model list and one model's detail.
+"""API catalogue routes: the model lists and one model's detail.
 
-Both say which route takes requests for a model, so a client needs no
-table of its own.
+A model takes submissions at the address of its detail, as a POST; see
+inference.py.
 
 The detail adds to the catalogue entry what applies to the model and
 what has happened to it: its resolved settings, from the application
@@ -20,7 +20,7 @@ from marigold.core.model_types import MODEL_TYPES
 from marigold.core.model_settings import resolve_settings
 from marigold.core.schedule_models import EventType
 from marigold.core.usage import model_usage_summary
-from marigold.core.catalogue import get_all_models, get_model
+from marigold.core.catalogue import get_all_models, get_model, get_models_by_type
 
 
 router = APIRouter()
@@ -30,12 +30,6 @@ RECENT_EVENTS = 50
 
 # The fields of an event returned with a model's detail.
 EVENT_FIELDS = {"timestamp", "event_type", "message_id", "payload"}
-
-
-def route_for(model_type: ModelType) -> str | None:
-    """Where requests for a model of this type go, or None when nowhere."""
-    spec = MODEL_TYPES.get(model_type)
-    return spec.route if spec else None
 
 
 def last_load(conn, table: str, model_hash: str) -> dict | None:
@@ -68,10 +62,18 @@ async def model_list(request: Request, user=Security(apikey_auth)):
     backend = request.app.state.table_backend
     items = get_all_models(backend, table)
 
-    return JSONResponse(
-        status_code=200,
-        content=[{**i.model_dump(mode="json"), "route": route_for(i.type)} for i in items],
-    )
+    return JSONResponse(status_code=200, content=[i.model_dump(mode="json") for i in items])
+
+
+@router.get("/models/{model_type}")
+async def model_type_list(
+    request: Request, model_type: ModelType, user=Security(apikey_auth)
+):
+    table = request.app.state.model_catalogue_table
+    backend = request.app.state.table_backend
+    items = get_models_by_type(backend, table, model_type)
+
+    return JSONResponse(status_code=200, content=[i.model_dump(mode="json") for i in items])
 
 
 @router.get("/models/{model_type}/{model_name:path}")
@@ -98,10 +100,8 @@ async def model_detail(
     )
 
     content = item.model_dump(mode="json")
-    content["route"] = route_for(item.type)
-    content["request"] = (
-        MODEL_TYPES[item.type].request_model.model_json_schema() if content["route"] else None
-    )
+    spec = MODEL_TYPES.get(item.type)
+    content["request"] = spec.request_model.model_json_schema() if spec and spec.served else None
     content["settings"] = resolve_settings(
         item.type, item.name, item.settings, request.app.state.host_settings
     )
