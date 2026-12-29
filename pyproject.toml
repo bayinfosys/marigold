@@ -33,6 +33,7 @@ postgres = ["psycopg2-binary"]
 api = [
   "bayis-marigold[postgres]",
   "fastapi",
+  "mcp>=2.4,<3",
   "uvicorn",
 ]
 inference = [

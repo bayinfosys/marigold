@@ -2,3 +2,5 @@
 boto3
 uvicorn
 fastapi
+# /mcp: applications as tools
+mcp>=2.4,<3

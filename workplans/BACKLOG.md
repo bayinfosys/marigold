@@ -212,21 +212,6 @@ downloads: in CI, and while developing an application.
 - an end-to-end test in CI: install, populate, start, request, stop,
   with two applications sharing the platform
 
-## Host MCP server
-
-The host is an MCP server whose tools are the applications running on
-it.
-
-- tool definitions derived from each application's description and
-  OpenAPI document, for the operations its manifest lists
-- `/mcp` lists and calls them, prefixed with the application name
-- a hop count stops cycles
-- the Origin header is checked
-- acceptance: Open WebUI, given one connection, lists a tool from an
-  application started afterwards and calls it
-
-Depends: application-endpoints
-
 ## Model placeholders
 
 An application names its models by placeholder, and the host can

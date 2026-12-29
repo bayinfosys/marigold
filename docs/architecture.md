@@ -124,7 +124,9 @@ network access, and the only one that writes the model cache.
 
 **The API** is the gateway for requests. Applications and external
 clients submit work, poll results, and read the catalogue through it.
-It is the only component on both networks.
+It is the only component on both networks. At `/mcp` it offers running
+applications' operations to language models as tools; an application
+describes its operations and the API speaks the protocol.
 
 The worker talks to Postgres and reads the cache. It makes no outbound
 calls: `HF_HUB_OFFLINE` is set, and the cache is mounted read-only.

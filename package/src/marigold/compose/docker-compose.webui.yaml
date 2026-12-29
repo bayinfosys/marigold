@@ -8,6 +8,9 @@ services:
       - OPENAI_API_BASE_URL=http://api:8000/v1
       - WEBUI_AUTH=false
       - AIOHTTP_CLIENT_TIMEOUT=300
+      # Applications as tools. Read on Open WebUI's first start alone; after
+      # that the connection is in its own settings.
+      - 'TOOL_SERVER_CONNECTIONS=[{"type": "mcp", "url": "http://api:8000/mcp", "path": "", "auth_type": "none", "key": "", "config": {"enable": true}, "info": {"id": "marigold", "name": "Marigold applications", "description": "Tools of the applications running on this host"}}]'
       - RAG_EMBEDDING_ENGINE=openai
       - RAG_OPENAI_API_BASE_URL=http://api:8000/v1
       - RAG_OPENAI_API_KEY=${WEBUI_DUMMY_KEY:-marigold}

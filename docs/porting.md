@@ -72,6 +72,12 @@ RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
 RAG_RERANKING_MODEL_AUTO_UPDATE: "false"
 ```
 
+**Tools**, from the other applications on the host, over MCP:
+
+```yaml
+TOOL_SERVER_CONNECTIONS: '[{"type": "mcp", "url": "http://api:8000/mcp", ...}]'
+```
+
 **The models**, under the names Open WebUI requests:
 
 ```yaml

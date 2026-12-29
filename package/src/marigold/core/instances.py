@@ -16,12 +16,13 @@ class Endpoint(BaseModel):
 
     port     the port the code listens on inside its container
     openapi  the path of its OpenAPI document
-    tools    the operation ids offered to agents; none unless listed
+    tools    the operations offered as tools: every one when it is left
+             out, those listed when it is given, none when it is empty
     """
 
     port: int = Field(ge=1, le=65535)
     openapi: str = "/openapi.json"
-    tools: list[str] = []
+    tools: list[str] | None = None
 
     @field_validator("openapi")
     @classmethod
@@ -33,13 +34,13 @@ class Endpoint(BaseModel):
     @field_validator("tools")
     @classmethod
     def _tools(cls, value):
-        for name in value:
+        for name in value or []:
             if not OPERATION_ID_RE.match(name):
                 raise ValueError(
                     f"'{name}' is not an operation id: letters, digits, '_' "
                     "and '-', starting with a letter or '_'"
                 )
-        repeated = sorted({name for name in value if value.count(name) > 1})
+        repeated = sorted({name for name in value or [] if value.count(name) > 1})
         if repeated:
             raise ValueError(f"listed more than once: {', '.join(repeated)}")
         return value

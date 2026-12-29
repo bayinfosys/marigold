@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 
 from marigold.core.database import get_database_connection
 
+from marigold.api.mcp_server import McpEndpoint, create_mcp
 from marigold.api.routes import router
 from marigold.api.routes.apps import instances_client
 
@@ -100,7 +101,10 @@ async def lifespan(app: FastAPI):
 
     async with instances_client() as client:
         app.state.instances_client = client
-        yield
+        app.state.mcp = create_mcp(app.state, app.version)
+
+        async with app.state.mcp.run():
+            yield
 
 
 app = FastAPI(
@@ -111,6 +115,7 @@ app = FastAPI(
 )
 
 app.include_router(router)
+app.add_route("/mcp", McpEndpoint(), include_in_schema=False)
 
 
 @app.exception_handler(Exception)

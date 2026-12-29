@@ -140,8 +140,9 @@ An application is listed once it is installed and `marigold cache
 populate <name>` has run, as a model is; starting the platform also
 brings the list up to date. `version` is the version installed. `api` is
 where the application's own API answers, or null when it has no
-endpoint. `tools` holds the operation ids its
-[manifest](building.md#endpoint) lists.
+endpoint. `tools` holds the operations its
+[manifest](building.md#endpoint) lists, or null when it lists none and
+so offers every one.
 
 The platform keeps no record of applications starting and stopping.
 `status` is what it sees as it answers:
@@ -173,7 +174,7 @@ answer waits on a model submits the job, passing on the caller's
 `X-User-Id`, and returns the `message_id`; the caller then polls for the
 result as for [any other job](#submitting-and-polling).
 
-Status codes are the application's own, apart from four the platform
+Status codes are the application's own, apart from five the platform
 answers with `status` and `message`:
 
 | Code | Meaning |
@@ -182,6 +183,82 @@ answers with `status` and `message`:
 | 501 | the application declares no endpoint |
 | 502 | the application is stopped, or accepts no connection |
 | 504 | the application sent nothing for 30 seconds |
+| 508 | the request has been through four applications already |
+
+### Applications as tools
+
+`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/)
+server over Streamable HTTP. An MCP client given the one address
+`http://localhost:8000/mcp` can use the applications running on this
+host: Open WebUI, a coding assistant, or an agent of your own.
+
+Its tools are the operations of the running applications, named
+`<application>__<operation>`, such as `hello-tools__count_words`. An
+application's manifest may [narrow them](building.md#tools). The list is made afresh for each request, so
+an application's tools appear when it starts and go when it stops.
+
+| Part of the tool | Comes from |
+|---|---|
+| name | the application's name, then the function's or the operation id |
+| title | the operation's summary |
+| description | the operation's description, then the application's |
+| arguments | the operation's path and query parameters, with the fields of its JSON body beside them |
+| result | the answer as text, and as structured data when its schema is an object; an image as an image |
+
+`/mcp?apps=hello-tools,search` offers the tools of those applications
+alone. A small model chooses better from a short list.
+
+A call is one request to the application, under the same rules as
+[its own API](#an-applications-own-api): `X-User-Id` is passed on, and
+the application has 30 seconds. A failure comes back as a result marked
+as an error, so the model can read it and try something else.
+
+What a tool returns may hold text from elsewhere, such as a web page the
+application fetched, and that text may try to give the model
+instructions. Keep tools that change things apart from tools that read
+from outside, with `?apps=`.
+
+A request that carries an `Origin` header, as those from a web page do,
+is answered when the page came from `localhost`, and refused with 403
+otherwise. Clients that are not browsers send none.
+
+To list the tools as a client sees them:
+
+```sh
+curl -s http://localhost:8000/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
+```
+
+And to call one, with `hello-tools` running:
+
+```sh
+curl -s http://localhost:8000/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+       "params": {"name": "hello-tools__count_words",
+                  "arguments": {"text": "one two three"}}}'
+```
+
+[FastMCP](https://gofastmcp.com/), a Python package, has commands for
+both:
+
+```sh
+pip install fastmcp
+fastmcp list http://localhost:8000/mcp
+fastmcp call http://localhost:8000/mcp hello-tools__count_words text="one two three"
+```
+
+The API's log says why an operation is missing.
+
+Open WebUI, as the `chat` application starts it, has the connection
+already: in a chat, open the + menu, then Tools, and switch on Marigold
+applications. An Open WebUI first started by an earlier version keeps
+the settings it has. Add the connection under Settings, Integrations,
+Tools: type MCP, URL `http://api:8000/mcp`, no authentication, and the
+connection ID `marigold`.
 
 ## OpenAI-compatible endpoints
 

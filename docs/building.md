@@ -83,14 +83,13 @@ An application that serves an HTTP API says so in its manifest:
 ```toml
 [application.endpoint]
 port = 8080
-tools = ["search"]
 ```
 
 | Key | Required | Meaning |
 |---|---|---|
 | `port` | yes | the port the code listens on inside its container |
 | `openapi` | no | the path of its OpenAPI document; default `/openapi.json` |
-| `tools` | no | operation ids from that document that the application offers as tools; default none |
+| `tools` | no | the operations from that document offered as [tools](#tools): every one when left out, those listed when given, none when `[]` |
 
 Each instance has its own container, so two applications may use the
 same port. The code listens on `0.0.0.0`; a server on `127.0.0.1`
@@ -110,7 +109,7 @@ from fastapi import FastAPI
 
 app = FastAPI()
 
-@app.get("/search", operation_id="search")
+@app.get("/search")
 async def search(query: str) -> list[str]:
     """Find documents that match the query."""
     ...
@@ -119,7 +118,6 @@ async def search(query: str) -> list[str]:
 ```toml
 [application.endpoint]
 port = 8080
-tools = ["search"]
 
 [execution]
 image = "ghcr.io/bayinfosys/marigold-executor-python-api"
@@ -134,6 +132,52 @@ application sees a request, and arrives as `X-Forwarded-Prefix`.
 
 `hello-tools` in the [examples](examples.md) registry is a complete
 application of this kind.
+
+### Tools
+
+An operation is one method on one path, such as `POST /count-words`; in
+Python, one function. A tool is an operation as a language model sees
+it: a name, a description and arguments. The platform's
+[MCP server](api.md#applications-as-tools) makes a tool of each
+operation in the OpenAPI document. The application runs no MCP server,
+needs no library for it, and declares nothing beyond its endpoint.
+
+A model decides from the words alone, so write them for it:
+
+- The function's name is the tool's name.
+- The docstring says what the operation does and when to use it.
+- `Field(description=...)` says what an argument means.
+
+Operations that write or delete are offered with the rest. To offer
+fewer, list the ones to keep, by name or operation id:
+
+```toml
+[application.endpoint]
+port = 8080
+tools = ["search", "recent"]
+```
+
+`tools = []` offers none. An operation left out stays reachable at
+`/apps/<name>/api`.
+
+A tool takes JSON, or parameters, and answers in JSON or text within 30
+seconds. Work that waits on a model takes two: one that submits the job
+and returns its id, one that takes the id and returns the result or says
+that it is not ready. File uploads cannot be tools.
+
+### Calling another application
+
+An application calls another at the same address as any client,
+`$MARIGOLD_API_BASE/apps/<name>/api`, and lists it under
+`[application].requires` so that it is installed too. Pass on two headers
+from the request being answered, when it has them:
+
+| Header | Why |
+|---|---|
+| `X-User-Id` | the second application, and any model job it submits, then act for the same user |
+| `X-Marigold-Hops` | the platform counts the applications a request goes through and stops it after four, which ends a loop between applications that call each other |
+
+A call made on a timer, with no request behind it, sends neither.
 
 ### Database
 

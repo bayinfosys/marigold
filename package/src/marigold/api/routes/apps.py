@@ -40,6 +40,12 @@ HOP_BY_HOP = {
     b"proxy-connection", b"te", b"trailer", b"transfer-encoding", b"upgrade",
 }
 
+# How many applications a request has been through. The platform adds one
+# as it hands a request to an application, and an application that calls
+# another passes the header on, so a loop between them ends.
+HOPS_HEADER = "x-marigold-hops"
+MAX_HOPS = 4
+
 # Response headers the API's own server writes.
 SERVER_WRITTEN = {b"date", b"server"}
 
@@ -130,6 +136,12 @@ def _end_to_end(headers) -> list[tuple[bytes, bytes]]:
     return [(name, value) for name, value in headers if name not in dropped]
 
 
+def next_hop(headers) -> int:
+    """This request's hop count with one added. An unreadable one is 0."""
+    value = headers.get(HOPS_HEADER, "0")
+    return (int(value) if value.isascii() and value.isdigit() else 0) + 1
+
+
 def _error(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code, content={"status": "error", "message": message}
@@ -149,6 +161,11 @@ async def forward(request: Request, name: str, user=Security(apikey_auth)):
     if item.endpoint is None:
         return _error(501, f"application '{name}' declares no endpoint")
 
+    hops = next_hop(request.headers)
+
+    if hops > MAX_HOPS:
+        return _error(508, f"this request has been through {MAX_HOPS} applications already")
+
     # The path as sent, so that an encoded '/' stays encoded:
     # '', 'apps', name, 'api', and the rest when there is any.
     rest = request.scope["raw_path"].split(b"/", 4)[4:]
@@ -159,9 +176,10 @@ async def forward(request: Request, name: str, user=Security(apikey_auth)):
 
     headers = [
         (key, value) for key, value in _end_to_end(request.headers.raw)
-        if key != b"x-forwarded-prefix"
+        if key not in (b"x-forwarded-prefix", HOPS_HEADER.encode())
     ]
     headers.append((b"x-forwarded-prefix", f"/apps/{item.name}/api".encode()))
+    headers.append((HOPS_HEADER.encode(), str(hops).encode()))
 
     has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
 
