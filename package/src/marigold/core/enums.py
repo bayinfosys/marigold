@@ -3,7 +3,7 @@
 Importable without pulling in pydantic or any ML dependencies.
 All three enum classes must be kept in sync with:
   - models.yaml  (type/mode strings)
-  - _SPECS registry  (ModelType values used as keys)
+  - marigold.core.model_types  (what each ModelType is to a client)
 """
 
 from enum import Enum, StrEnum

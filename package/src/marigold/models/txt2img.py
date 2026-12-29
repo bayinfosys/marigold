@@ -21,9 +21,9 @@ from marigold.core.schemas import Txt2ImgRequest, Txt2ImgResponse
 from diffusers.quantizers import PipelineQuantizationConfig
 from marigold.models.standard_loader import ModelLoaderResult, check_4bit, load_diffusion_pipeline
 from PIL import Image
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import image_to_png_bytes
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -111,15 +111,7 @@ def load_txt2img(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoader
     return load_diffusion_pipeline(modelname, cache_dir, quant_config=quant_config, device_map=device_map)
 
 
-@model_spec(
-    model_type=ModelType.TXT2IMG,
-    mode=ModelMode.GEN,
-    output_fields=[OutputField(name="image", mimetype=OutputMimeType.IMAGE_PNG)],
-    loader=load_txt2img,
-    request_model=Txt2ImgRequest,
-    response_model=Txt2ImgResponse,
-    route="/gen/txt2img",
-)
+@model_spec(ModelType.TXT2IMG, loader=load_txt2img)
 class Txt2ImgModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

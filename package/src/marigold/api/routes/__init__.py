@@ -7,18 +7,14 @@ from fastapi import APIRouter
 
 from .apps import router as apps_router
 from .catalogue import router as catalogue_router
-from .embed import router as embed_router
-from .eval import router as eval_router
-from .gen import router as gen_router
+from .inference import router as inference_router
 from .openai import router as openai_router
 from .output import router as output_router
 from .users import router as users_router
 
 router = APIRouter()
 
-router.include_router(embed_router, tags=["embed"])
-router.include_router(eval_router, tags=["eval"])
-router.include_router(gen_router, tags=["gen"])
+router.include_router(inference_router)
 router.include_router(output_router, tags=["polling"])
 router.include_router(users_router, tags=["users"])
 router.include_router(catalogue_router, tags=["api"])

@@ -18,7 +18,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import EvalImageRequest, EvalResponse, EvalScore
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_image
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
@@ -34,15 +34,7 @@ def load_image_eval(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoa
     return standard_loader(T, M, modelname, cache_dir=cache_dir, **kwargs)
 
 
-@model_spec(
-    model_type=ModelType.IMAGE_EVAL,
-    mode=ModelMode.EVAL,
-    output_fields=[],
-    loader=load_image_eval,
-    request_model=EvalImageRequest,
-    response_model=EvalResponse,
-    route="/eval/image",
-)
+@model_spec(ModelType.IMAGE_EVAL, loader=load_image_eval)
 class ImageEvalModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

@@ -17,7 +17,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import EmbeddingResponse, EmbedImageRequest
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_image
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
@@ -54,15 +54,7 @@ def load_image_embedding(modelname: str, cache_dir: str = None, **kwargs) -> Mod
     return standard_loader(P, M, modelname, cache_dir=cache_dir, **kwargs)
 
 
-@model_spec(
-    model_type=ModelType.IMAGE_EMBEDDING,
-    mode=ModelMode.EMBED,
-    output_fields=[],
-    loader=load_image_embedding,
-    request_model=EmbedImageRequest,
-    response_model=EmbeddingResponse,
-    route="/embed/image",
-)
+@model_spec(ModelType.IMAGE_EMBEDDING, loader=load_image_embedding)
 class ImageEmbeddingModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

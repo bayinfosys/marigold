@@ -18,7 +18,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Img2TxtRequest, Img2TxtResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.models import InstructMessage, InstructRole
 from marigold.core.outputs import decode_image
 from marigold.core.registry import BaseModelHandler, model_spec
@@ -68,15 +68,7 @@ def _build_hf_prompt(request: Img2TxtRequest) -> tuple:
     return hf_prompt, [image], prompt_text
 
 
-@model_spec(
-    model_type=ModelType.IMG2TXT,
-    mode=ModelMode.GEN,
-    output_fields=[],
-    loader=load_img2txt,
-    request_model=Img2TxtRequest,
-    response_model=Img2TxtResponse,
-    route="/gen/img2txt",
-)
+@model_spec(ModelType.IMG2TXT, loader=load_img2txt)
 class Img2TxtModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

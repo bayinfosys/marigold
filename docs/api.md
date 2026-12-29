@@ -47,16 +47,22 @@ in [Configuration](configuration.md).
 | `GET /models` | every model in the catalogue |
 | `GET /models/{model_type}/{model_name}` | one model, with its settings, recent events and usage |
 
+Each entry has a `route`, the path that takes requests for the model,
+such as `/gen/instruct`. A client that reads it there serves model types
+added later without a change of its own. `route` is null for a type that
+has none.
+
 A model appears in the catalogue once `marigold cache populate` has
 downloaded it.
 
 ### One model
 
 `GET /models/{model_type}/{model_name}` returns the catalogue entry,
-with `failed_reason` set while the model is marked failed, and four
-fields that describe what applies to the model, what has happened to
-it and what it costs to run:
+with `failed_reason` set while the model is marked failed, and five
+fields that describe what the model takes, what applies to it, what has
+happened to it and what it costs to run:
 
+- `request` -- the JSON Schema of the body that `route` takes.
 - `settings` -- every setting a load of the model resolves, each with
   its value and the level it came from: `default`, `application`,
   `host`, `host type` or `host name` (see
@@ -90,6 +96,7 @@ it and what it costs to run:
   "name": "qwen/qwen3-8b",
   "type": "instruct",
   "failed_reason": null,
+  "route": "/gen/instruct",
   "settings": {
     "load_in_4bit": {"value": true, "source": "host"},
     "low_cpu_mem_usage": {"value": true, "source": "default"},

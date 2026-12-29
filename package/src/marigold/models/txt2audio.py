@@ -40,8 +40,8 @@ from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Txt2AudioRequest, Txt2AudioResponse
 from marigold.models.standard_loader import ModelLoaderResult
 from pydub import AudioSegment
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.enums import ModelType
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -120,15 +120,7 @@ def load_txt2audio(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoad
     )
 
 
-@model_spec(
-    model_type=ModelType.TXT2AUDIO,
-    mode=ModelMode.GEN,
-    output_fields=[OutputField(name="audio", mimetype=OutputMimeType.AUDIO_MP3)],
-    loader=load_txt2audio,
-    request_model=Txt2AudioRequest,
-    response_model=Txt2AudioResponse,
-    route="/gen/txt2audio",
-)
+@model_spec(ModelType.TXT2AUDIO, loader=load_txt2audio)
 class Txt2AudioModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

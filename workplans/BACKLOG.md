@@ -154,21 +154,6 @@ develops a package: the folder's files are the ones that run, its
   the application's exit code
 - `config show --json` and `platform reset`
 
-## Generated inference routes
-
-Every inference route comes from one table in core, so each model type
-is served as soon as it is declared.
-
-- core maps each ModelType to its mode and path fragment, beside the
-  request and response schemas and output fields; handlers register
-  loader and class only
-- the API generates submit, poll, delete and output routes per entry:
-  `/{mode}/{fragment}`, `/{mode}/{fragment}/{id}`,
-  `/{mode}/{fragment}/{id}/outputs/{field}`; `/output` is removed
-- serves the six types declared without routes: asr, http, img2vid,
-  obs2act, vid2txt, vid2vid
-- the ModelMode docstring and docs/api.md describe the result
-
 ## Provider plugins
 
 Third-party providers install as packages, with no change to marigold.

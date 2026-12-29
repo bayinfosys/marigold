@@ -4,7 +4,7 @@ Handles HTTP requests to APIs and whatnot
 """
 import httpx
 from marigold.models.standard_loader import ModelLoaderResult
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.models import HttpRequest, HttpResponse
 from marigold.core.registry import BaseModelHandler, model_spec
 
@@ -13,15 +13,7 @@ def load_http(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderRes
     return ModelLoaderResult(processor=None, model=None)
 
 
-@model_spec(
-    model_type=ModelType.HTTP,
-    mode=ModelMode.GEN,
-    output_fields=[],
-    loader=load_http,
-    request_model=HttpRequest,
-    response_model=HttpResponse,
-    route="/gen/http",
-)
+@model_spec(ModelType.HTTP, loader=load_http)
 class HttpHandler(BaseModelHandler):
 
     def _run(self, user_id: str, message_id: str, request: HttpRequest) -> HttpResponse:

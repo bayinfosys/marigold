@@ -18,9 +18,9 @@ from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Img2MaskRequest, Img2MaskResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
 from PIL import Image
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_image, image_to_png_bytes
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -35,15 +35,7 @@ def load_img2mask(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoade
     return standard_loader(T, M, modelname, cache_dir=cache_dir, **kwargs)
 
 
-@model_spec(
-    model_type=ModelType.IMG2MASK,
-    mode=ModelMode.GEN,
-    output_fields=[OutputField(name="mask", mimetype=OutputMimeType.IMAGE_PNG)],
-    loader=load_img2mask,
-    request_model=Img2MaskRequest,
-    response_model=Img2MaskResponse,
-    route="/gen/img2mask",
-)
+@model_spec(ModelType.IMG2MASK, loader=load_img2mask)
 class Img2MaskModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

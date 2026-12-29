@@ -35,7 +35,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Obs2ActRequest, Obs2ActResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.models import InstructMessage, InstructRole
 from marigold.core.outputs import decode_image
 from marigold.core.registry import BaseModelHandler, model_spec
@@ -81,15 +81,7 @@ def _build_prompt(
     return template.format(instruction=full_instruction)
 
 
-@model_spec(
-    model_type     = ModelType.OBS2ACT,
-    mode           = ModelMode.GEN,
-    output_fields  = [],
-    loader         = load_obs2act,
-    request_model  = Obs2ActRequest,
-    response_model = Obs2ActResponse,
-    route          = "/gen/obs2act",
-)
+@model_spec(ModelType.OBS2ACT, loader=load_obs2act)
 class Obs2ActModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

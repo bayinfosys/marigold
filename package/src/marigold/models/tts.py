@@ -30,8 +30,8 @@ from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import TTSRequest, TTSResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
 from pydub import AudioSegment
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.enums import ModelType
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -84,15 +84,7 @@ def _wave_to_mp3(wav_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-@model_spec(
-    model_type=ModelType.TTS,
-    mode=ModelMode.GEN,
-    output_fields=[OutputField(name="audio", mimetype=OutputMimeType.AUDIO_MP3)],
-    loader=load_tts,
-    request_model=TTSRequest,
-    response_model=TTSResponse,
-    route="/gen/tts",
-)
+@model_spec(ModelType.TTS, loader=load_tts)
 class TTSModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

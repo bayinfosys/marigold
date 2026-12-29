@@ -30,7 +30,7 @@ from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import ASRRequest, ASRResponse, ASRSegment
 from marigold.models.standard_loader import ModelLoaderResult
 from pydub import AudioSegment
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_binary_input
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
@@ -111,15 +111,7 @@ def _decode_audio(input_str: str, target_sr: int) -> dict:
     return {"array": samples, "sampling_rate": target_sr}
 
 
-@model_spec(
-    model_type=ModelType.ASR,
-    mode=ModelMode.GEN,
-    output_fields=[],
-    loader=load_asr,
-    request_model=ASRRequest,
-    response_model=ASRResponse,
-    route="/gen/asr",
-)
+@model_spec(ModelType.ASR, loader=load_asr)
 class ASRModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

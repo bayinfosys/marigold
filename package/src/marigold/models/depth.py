@@ -15,9 +15,9 @@ from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import DepthRequest, DepthResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
 from PIL import Image
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_image, image_to_png_bytes
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -32,15 +32,7 @@ def load_depth(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderRe
     return standard_loader(T, M, modelname, cache_dir=cache_dir, **kwargs)
 
 
-@model_spec(
-    model_type=ModelType.DEPTH,
-    mode=ModelMode.GEN,
-    output_fields=[OutputField(name="depth", mimetype=OutputMimeType.IMAGE_PNG)],
-    loader=load_depth,
-    request_model=DepthRequest,
-    response_model=DepthResponse,
-    route="/gen/depth",
-)
+@model_spec(ModelType.DEPTH, loader=load_depth)
 class DepthModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

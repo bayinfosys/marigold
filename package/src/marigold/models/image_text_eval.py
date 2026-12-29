@@ -22,7 +22,7 @@ import torch.nn.functional as F
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import EvalResponse, EvalScore, ImageTextEvalRequest
 from marigold.models.image_embed import load_image_embedding
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_image
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
@@ -31,15 +31,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)
 
 
-@model_spec(
-    model_type=ModelType.IMAGE_TEXT_EVAL,
-    mode=ModelMode.EVAL,
-    output_fields=[],
-    loader=load_image_embedding,
-    request_model=ImageTextEvalRequest,
-    response_model=EvalResponse,
-    route="/eval/image-text",
-)
+@model_spec(ModelType.IMAGE_TEXT_EVAL, loader=load_image_embedding)
 class ImageTextEvalModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

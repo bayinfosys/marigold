@@ -21,7 +21,7 @@ import torch.nn.functional as F
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import EvalResponse, TextSimilarityRequest
 from marigold.models.text_embed import load_text_embedding
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
@@ -29,15 +29,7 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)
 
 
-@model_spec(
-    model_type=ModelType.TEXT_SIMILARITY,
-    mode=ModelMode.EVAL,
-    output_fields=[],
-    loader=load_text_embedding,
-    request_model=TextSimilarityRequest,
-    response_model=EvalResponse,
-    route="/eval/text-similarity",
-)
+@model_spec(ModelType.TEXT_SIMILARITY, loader=load_text_embedding)
 class TextSimilarityModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

@@ -39,7 +39,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Vid2TxtRequest, Vid2TxtResponse
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.models import InstructMessage, InstructRole
 from marigold.core.outputs import decode_video_frames
 from marigold.core.registry import BaseModelHandler, model_spec
@@ -117,15 +117,7 @@ def _build_prompt_video(frames: list, prompt_text: str) -> tuple:
 # ---------------------------------------------------------------------------
 
 
-@model_spec(
-    model_type     = ModelType.VID2TXT,
-    mode           = ModelMode.GEN,
-    output_fields  = [],
-    loader         = load_vid2txt,
-    request_model  = Vid2TxtRequest,
-    response_model = Vid2TxtResponse,
-    route          = "/gen/vid2txt",
-)
+@model_spec(ModelType.VID2TXT, loader=load_vid2txt)
 class Vid2TxtModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

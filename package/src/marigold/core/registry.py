@@ -1,7 +1,7 @@
 """Model registry.
 
-Defines OutputField, ModelSpec, the @model_spec decorator, and
-BaseModelHandler. Handler modules import from here to register themselves.
+Defines ModelSpec, the @model_spec decorator, and BaseModelHandler.
+What a model type is to a client is in model_types.py. Handler modules import from here to register themselves.
 
 _SPECS is the singleton registry. Python's import machinery ensures this
 module is initialised once regardless of how many times it is imported.
@@ -11,9 +11,10 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from time import perf_counter as clock
-from typing import Any, Callable, Dict, List, Optional, Type
+from typing import Any, Callable, Dict, Type
 
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
+from marigold.core.model_types import MODEL_TYPES, OutputField
 from marigold.core.outputs import write_binary_output
 from marigold.core.model_settings import ModelSettings
 
@@ -21,40 +22,20 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class OutputField:
-    """Declares one output produced by a model handler.
-
-    name      -- field identifier, used in the output key and the API
-                 retrieval path
-    mimetype  -- determines storage backend via OutputMimeType.storage
-    writer    -- override the default writer for this field; None uses the
-                 default derived from mimetype (write_binary_output for binary
-                 types, write_json_output for text and JSON)
-    """
-
-    name: str
-    mimetype: OutputMimeType
-    writer: Optional[Callable] = None
-
-
-@dataclass
 class ModelSpec:
-    """Complete definition of a model type.
+    """How the worker runs a model type.
 
-    Registered by the @model_spec decorator on the handler class.
-    Couples the enum value, mode, loader, handler class, request/response
-    schemas, output fields, and API route path without requiring any of
-    them to be defined together.
+    Registered by the @model_spec decorator on the handler class. The
+    type's mode, schemas and output fields are what a client sees, and
+    come from MODEL_TYPES.
     """
 
     model_type: ModelType
-    mode: ModelMode
-    output_fields: List[OutputField]
     handler_class: Type
     loader: Callable
     request_model: Type
     response_model: Type
-    route: str
+    output_fields: tuple[OutputField, ...]
 
 
 # Maps ModelType.value -> ModelSpec.
@@ -62,31 +43,16 @@ class ModelSpec:
 _SPECS: Dict[str, ModelSpec] = {}
 
 
-def model_spec(
-    model_type: ModelType,
-    mode: ModelMode,
-    output_fields: List[OutputField],
-    loader: Callable,
-    request_model: Type,
-    response_model: Type,
-    route: str,
-):
+def model_spec(model_type: ModelType, loader: Callable):
     """Decorator that registers a handler class as the implementation of a model type.
 
-    Raises ValueError at import time if the same ModelType is registered twice,
-    catching copy-paste errors before they reach runtime.
+    Raises ValueError at import time if the same ModelType is registered
+    twice, or has no entry in MODEL_TYPES, catching copy-paste errors
+    before they reach runtime.
 
     Usage::
 
-        @model_spec(
-            model_type=ModelType.TEXT_EVAL,
-            mode=ModelMode.EVAL,
-            output_fields=[],
-            loader=load_text_eval,
-            request_model=EvalTextRequest,
-            response_model=EvalResponse,
-            route="/eval/text",
-        )
+        @model_spec(ModelType.TEXT_EVAL, loader=load_text_eval)
         class TextEvalModel(BaseModelHandler):
             ...
     """
@@ -98,16 +64,18 @@ def model_spec(
                 "ModelType '%s' is already registered by %s"
                 % (key, _SPECS[key].handler_class.__name__)
             )
+        if model_type not in MODEL_TYPES:
+            raise ValueError("ModelType '%s' has no entry in MODEL_TYPES" % key)
+
+        declared = MODEL_TYPES[model_type]
         cls._model_type = model_type
         _SPECS[key] = ModelSpec(
             model_type=model_type,
-            mode=mode,
-            output_fields=output_fields,
             handler_class=cls,
             loader=loader,
-            request_model=request_model,
-            response_model=response_model,
-            route=route,
+            request_model=declared.request_model,
+            response_model=declared.response_model,
+            output_fields=declared.output_fields,
         )
         return cls
 
@@ -159,7 +127,7 @@ class BaseModelHandler(ABC):
     def write_output(self, field_name: str, data: bytes, message_id: str):
         """Write a binary output field to the output store and return an OutputReference.
 
-        Looks up the field's mimetype from the ModelSpec output_fields
+        Looks up the field's mimetype from the type's output_fields
         declaration. Raises ValueError if field_name is not declared.
 
         Handlers with binary outputs call this instead of
@@ -173,7 +141,7 @@ class BaseModelHandler(ABC):
 
         if field is None:
             raise ValueError(
-                "output field '%s' not declared in ModelSpec for '%s'"
+                "output field '%s' not declared in MODEL_TYPES for '%s'"
                 % (field_name, spec.model_type.value)
             )
 
@@ -207,7 +175,7 @@ class BaseModelHandler(ABC):
         message_id -- unique identifier for this job, used for logging and
                       as part of the output key for binary outputs
         request    -- validated request model instance, typed to the specific
-                      request class declared in the ModelSpec
+                      request class declared in MODEL_TYPES
         """
 
     def unload(self) -> None:

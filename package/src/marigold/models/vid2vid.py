@@ -32,9 +32,9 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Vid2VidRequest, Vid2VidResponse
 from marigold.models.standard_loader import ModelLoaderResult, load_diffusion_pipeline
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import decode_video_frames, frames_to_mp4_bytes
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -49,15 +49,7 @@ def load_vid2vid(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoader
     return load_diffusion_pipeline(modelname, cache_dir)
 
 
-@model_spec(
-    model_type     = ModelType.VID2VID,
-    mode           = ModelMode.GEN,
-    output_fields  = [OutputField(name="video", mimetype=OutputMimeType.VIDEO_MP4)],
-    loader         = load_vid2vid,
-    request_model  = Vid2VidRequest,
-    response_model = Vid2VidResponse,
-    route          = "/gen/vid2vid",
-)
+@model_spec(ModelType.VID2VID, loader=load_vid2vid)
 class Vid2VidModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

@@ -31,5 +31,6 @@ def load_all():
     from marigold.models import asr  # noqa: F401
     from marigold.models import (depth, image_embed, image_eval,  # noqa: F401
                         image_text_eval, img2mask, img2txt, img2vid,
-                        instruct, text_embed, text_eval, text_similarity,
-                        tts, txt2img, txt2vid)
+                        instruct, obs2act, text_embed, text_eval,
+                        text_similarity, tts, txt2img, txt2vid, vid2txt,
+                        vid2vid)

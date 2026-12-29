@@ -17,7 +17,7 @@ from marigold.core.schemas import (EmbeddingQuantization, EmbeddingResponse,
                         EmbedTextRequest)
 from marigold.models.standard_loader import ModelLoaderResult
 from sentence_transformers.quantization import quantize_embeddings
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
@@ -51,15 +51,7 @@ def load_text_embedding(modelname: str, cache_dir: str = None, **kwargs) -> Mode
     return ModelLoaderResult(processor=tokenizer, model=model)
 
 
-@model_spec(
-    model_type=ModelType.TEXT_EMBEDDING,
-    mode=ModelMode.EMBED,
-    output_fields=[],
-    loader=load_text_embedding,
-    request_model=EmbedTextRequest,
-    response_model=EmbeddingResponse,
-    route="/embed/text",
-)
+@model_spec(ModelType.TEXT_EMBEDDING, loader=load_text_embedding)
 class TextEmbeddingModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

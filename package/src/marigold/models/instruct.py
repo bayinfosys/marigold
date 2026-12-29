@@ -46,7 +46,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import InstructRequest, InstructResponse, ResponseFormat
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType, StatusCode
+from marigold.core.enums import ModelType, StatusCode
 from marigold.core.models import InstructMessage, InstructRole, InstructToolCall, gen_tool_call_id
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
@@ -167,15 +167,7 @@ def _template_message(m: InstructMessage) -> dict:
     return d
 
 
-@model_spec(
-    model_type=ModelType.INSTRUCT,
-    mode=ModelMode.GEN,
-    output_fields=[],
-    loader=load_instruct,
-    request_model=InstructRequest,
-    response_model=InstructResponse,
-    route="/gen/instruct",
-)
+@model_spec(ModelType.INSTRUCT, loader=load_instruct)
 class InstructModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

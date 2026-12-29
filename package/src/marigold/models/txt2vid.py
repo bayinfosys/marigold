@@ -34,9 +34,9 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import Txt2VidRequest, Txt2VidResponse
 from marigold.models.standard_loader import ModelLoaderResult, load_diffusion_pipeline
-from marigold.core.enums import ModelMode, ModelType, OutputMimeType
+from marigold.core.enums import ModelType
 from marigold.core.outputs import frames_to_mp4_bytes
-from marigold.core.registry import BaseModelHandler, OutputField, model_spec
+from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -50,15 +50,7 @@ def load_txt2vid(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoader
     return load_diffusion_pipeline(modelname, cache_dir)
 
 
-@model_spec(
-    model_type     = ModelType.TXT2VID,
-    mode           = ModelMode.GEN,
-    output_fields  = [OutputField(name="video", mimetype=OutputMimeType.VIDEO_MP4)],
-    loader         = load_txt2vid,
-    request_model  = Txt2VidRequest,
-    response_model = Txt2VidResponse,
-    route          = "/gen/txt2vid",
-)
+@model_spec(ModelType.TXT2VID, loader=load_txt2vid)
 class Txt2VidModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

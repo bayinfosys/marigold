@@ -29,7 +29,7 @@ import torch
 from marigold.core.model_settings import ModelSettings
 from marigold.core.schemas import EvalResponse, EvalScore, EvalTextRequest
 from marigold.models.standard_loader import ModelLoaderResult, standard_loader
-from marigold.core.enums import ModelMode, ModelType
+from marigold.core.enums import ModelType
 from marigold.core.registry import BaseModelHandler, model_spec
 from marigold.core.usage import build_usage
 
@@ -63,15 +63,7 @@ def load_text_eval(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoad
         return standard_loader(T, AutoModelForSequenceClassification, modelname, cache_dir=cache_dir, **kwargs)
 
 
-@model_spec(
-    model_type=ModelType.TEXT_EVAL,
-    mode=ModelMode.EVAL,
-    output_fields=[],
-    loader=load_text_eval,
-    request_model=EvalTextRequest,
-    response_model=EvalResponse,
-    route="/eval/text",
-)
+@model_spec(ModelType.TEXT_EVAL, loader=load_text_eval)
 class TextEvalModel(BaseModelHandler):
 
     def __init__(self, modelname: str, settings: ModelSettings):

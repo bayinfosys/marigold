@@ -4,10 +4,10 @@ All submission routes follow the same pattern: extract user_id, call
 receiver_logic.handle_submission with app.state backends, return the
 appropriate HTTP response.
 
-This module provides _submit() to avoid repeating that pattern in every
-route file. model_type and mode are supplied by the caller -- both are
-fixed by which route was hit (/gen/instruct is always GEN + INSTRUCT),
-not derived from the request body or the request path.
+This module provides _submit() for them. model_type and mode are supplied
+by the caller -- both are fixed by which route was hit (/gen/instruct is
+always GEN + INSTRUCT), not derived from the request body or the request
+path.
 """
 
 import logging
