@@ -9,7 +9,8 @@ and go when it stops.
 Calls are for quick answers, under the same limit as forwarded requests.
 
 `/mcp?apps=a,b` offers the tools of those applications alone, which
-keeps the list short for a small model.
+keeps the list short for a small model. `/mcp?access=read` offers the
+tools that only read. Both hold for calls as they do for the list.
 
 The protocol, in its current stateless form and the earlier ones, is the
 official library's. Server state is one HTTP client, so any API process
@@ -19,6 +20,8 @@ can answer any request.
 import asyncio
 import base64
 import logging
+
+from dataclasses import dataclass
 
 import httpx
 
@@ -79,6 +82,39 @@ def _base_url(item: ApplicationCatalogueItem) -> str:
     return f"http://{instance_host(item.name)}:{item.endpoint.port}"
 
 
+@dataclass(frozen=True)
+class Scope:
+    """What an address offers: /mcp?apps=a,b&access=read."""
+
+    apps: frozenset[str]        # every application when empty
+    read_only: bool
+
+    @classmethod
+    def of(cls, query) -> "Scope":
+        """From the query string. Whatever is not understood is refused: a
+        misspelt limit would otherwise be no limit."""
+        unknown = sorted(set(query) - {"apps", "access"})
+
+        if unknown:
+            raise MCPError(
+                INVALID_PARAMS, f"/mcp takes 'apps' and 'access', and was given '{unknown[0]}'"
+            )
+
+        access = query.getlist("access")
+
+        if access not in ([], ["read"]):
+            raise MCPError(INVALID_PARAMS, "'access' is 'read', or is left out")
+
+        apps = {name for value in query.getlist("apps") for name in value.split(",") if name}
+        return cls(frozenset(apps), bool(access))
+
+    def holds_app(self, name: str) -> bool:
+        return not self.apps or name in self.apps
+
+    def holds(self, tool: OperationTool) -> bool:
+        return tool.reads or not self.read_only
+
+
 async def _tools(state, item: ApplicationCatalogueItem) -> tuple[list[OperationTool], list[str]]:
     """One application's tools, and what is wrong with the others."""
     try:
@@ -100,8 +136,7 @@ def _definition(tool: OperationTool) -> Tool:
         description=tool.description,
         input_schema=tool.input_schema,
         output_schema=tool.output_schema,
-        # What other methods do is the application's to say, in words.
-        annotations=ToolAnnotations(read_only_hint=True) if tool.method == "GET" else None,
+        annotations=ToolAnnotations(read_only_hint=tool.reads),
     )
 
 
@@ -140,11 +175,11 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
     """The MCP endpoint. state is the API's: its catalogue and client."""
 
     async def list_tools(ctx, params) -> ListToolsResult:
-        only = {name for name in ctx.request.query_params.get("apps", "").split(",") if name}
+        scope = Scope.of(ctx.request.query_params)
         items = [
             item
             for item in get_all_applications(state.table_backend, state.applications_table)
-            if item.endpoint and item.endpoint.tools != [] and (not only or item.name in only)
+            if item.endpoint and item.endpoint.tools != [] and scope.holds_app(item.name)
         ]
         statuses = await asyncio.gather(*(application_status(item) for item in items))
         items = [item for item, status in zip(items, statuses) if status == "running"]
@@ -153,7 +188,7 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
         for item, (tools, problems) in zip(
             items, await asyncio.gather(*(_tools(state, item) for item in items))
         ):
-            definitions += [_definition(tool) for tool in tools]
+            definitions += [_definition(tool) for tool in tools if scope.holds(tool)]
 
             # An operation that nobody listed may well not suit a tool.
             level = logging.WARNING if item.endpoint.tools else logging.INFO
@@ -164,14 +199,22 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
         return ListToolsResult(tools=definitions)
 
     async def call_tool(ctx, params: CallToolRequestParams) -> CallToolResult:
+        scope = Scope.of(ctx.request.query_params)
+
         # Application names hold no underscore, so the first separator is it.
         name, _, _ = params.name.partition(SEPARATOR)
         item = get_application(state.table_backend, state.applications_table, name)
-        tools, _ = await _tools(state, item) if item and item.endpoint else ([], [])
+        offered = item and item.endpoint and scope.holds_app(name)
+        tools, _ = await _tools(state, item) if offered else ([], [])
         tool = next((tool for tool in tools if tool.name == params.name), None)
 
         if tool is None:
-            raise MCPError(INVALID_PARAMS, f"no tool '{params.name}' on this host")
+            raise MCPError(INVALID_PARAMS, f"no tool '{params.name}' at this address")
+
+        if not scope.holds(tool):
+            raise MCPError(
+                INVALID_PARAMS, f"'{params.name}' can change data, and this address only reads"
+            )
 
         hops = next_hop(ctx.request.headers)
 

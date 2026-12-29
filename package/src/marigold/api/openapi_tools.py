@@ -42,6 +42,7 @@ class OperationTool:
     path_parameters: frozenset[str]
     query_parameters: frozenset[str]
     body: str | None            # "fields", "whole", or None
+    reads: bool                 # leaves what the application keeps as it was
 
     def request(self, arguments: dict) -> tuple[str, bytes | None]:
         """(path with query, JSON body) for these arguments."""
@@ -149,6 +150,18 @@ def _is_object(schema: dict) -> bool:
     return schema.get("type") == "object" and "properties" in schema
 
 
+def _reads(method: str, operation: dict) -> bool:
+    """Whether an operation only reads. Its tags say, `read` or `write`,
+    since a search is often a POST. With neither tag, a GET reads and
+    anything else may write."""
+    tags = operation.get("tags", [])
+
+    if "write" in tags:
+        return False
+
+    return "read" in tags or method == "get"
+
+
 def _output_schema(operation: dict, document: dict) -> dict | None:
     """The answer's schema when it is an object, which is the one kind
     every version of the protocol accepts."""
@@ -236,6 +249,7 @@ def _tool(application: str, about: str | None, short_name: str, method: str, pat
         path_parameters=frozenset(places["path"]),
         query_parameters=frozenset(places["query"]),
         body=body,
+        reads=_reads(method, operation),
     )
 
 

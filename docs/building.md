@@ -169,8 +169,18 @@ A model decides from the words alone, so write them for it:
 - The docstring says what the operation does and when to use it.
 - `Field(description=...)` says what an argument means.
 
-Operations that write or delete are offered with the rest. To offer
-fewer, list the ones to keep, by name or operation id:
+Tag an operation `read` when it leaves what the application keeps as it
+was, and `write` when it does not:
+
+```python
+@app.post("/query", tags=["read"])
+```
+
+`/mcp?access=read` offers the tools that read and no others. With
+neither tag, a `GET` counts as reading and anything else as writing.
+
+Operations that write or delete are offered with the rest at `/mcp`. To
+offer fewer, list the ones to keep, by name or operation id:
 
 ```toml
 [application.endpoint]

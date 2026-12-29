@@ -229,8 +229,22 @@ an application's tools appear when it starts and go when it stops.
 | arguments | the operation's path and query parameters, with the fields of its JSON body beside them |
 | result | the answer as text, and as structured data when its schema is an object; an image as an image |
 
-`/mcp?apps=hello-tools,search` offers the tools of those applications
-alone. A small model chooses better from a short list.
+An address can offer less than everything:
+
+| Address | Offers |
+|---|---|
+| `/mcp?apps=models,semantic-search` | the tools of those applications. A small model chooses better from a short list |
+| `/mcp?access=read` | the tools that only read |
+| `/mcp?apps=semantic-search&access=read` | both limits together |
+
+The limits hold for calls too, and a misspelt one is an error. An
+operation counts as reading when its application
+[tags it so](building.md#tools), or when it is a `GET`. Every tool also
+carries MCP's `readOnlyHint`, which clients use when they decide whether
+to ask a person first.
+
+These limits keep an agent to what it was given. They are not a lock: no
+key is checked, and whoever can reach the host can use any address.
 
 A call is one request to the application, under the same rules as
 [its own API](#an-applications-own-api): `X-User-Id` is passed on, and
