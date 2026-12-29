@@ -154,6 +154,21 @@ application sees a request, and arrives as `X-Forwarded-Prefix`.
 `hello-tools` in the [examples](examples.md) registry is a complete
 application of this kind.
 
+#### A web page
+
+What the application serves at `/` is its web page, at `/apps/<name>/`:
+
+```python
+@app.get("/", include_in_schema=False)
+async def page() -> FileResponse:
+    return FileResponse("page.html")
+```
+
+`include_in_schema=False` keeps the page out of the application's
+[tools](#tools). The page reaches the application's API at `api/`,
+relative to its own address: `fetch("api/search?query=...")`. Scripts,
+styles and images that the application serves are under `api/` too.
+
 ### Tools
 
 An operation is one method on one path, such as `POST /count-words`; in

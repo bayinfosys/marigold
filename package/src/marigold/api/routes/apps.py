@@ -6,8 +6,9 @@ application starting or stopping. Its status is what can be seen, as
 the question is asked, on the applications network, which the API
 shares with every instance.
 
-/apps/<name>/api/... is forwarded to the instance's endpoint. Requests
-and responses pass through as streams, unread, with the application's
+/apps/<name>/api/... is forwarded to the instance's endpoint, and
+/apps/<name>/ to the endpoint's root, for an application with a web page.
+Requests and responses pass through as streams, unread, with the application's
 own status codes and headers. This is for quick answers: an application
 silent for ANSWER_TIMEOUT is given up on, and long work belongs in the
 queue, as model jobs do.
@@ -16,10 +17,12 @@ queue, as model jobs do.
 import asyncio
 import logging
 
+from urllib.parse import quote
+
 import httpx
 
 from fastapi import APIRouter, Request, Security
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 
 from marigold.api.auth import apikey_auth
 
@@ -148,9 +151,30 @@ def _error(status_code: int, message: str) -> JSONResponse:
     )
 
 
+@router.api_route("/apps/{name}", methods=["GET", "HEAD"], include_in_schema=False)
+async def page_without_slash(name: str):
+    # Relative, so that it holds behind any proxy. The slash is what makes
+    # the page's own relative addresses start at /apps/<name>/.
+    return RedirectResponse(f"{quote(name, safe='')}/")
+
+
+@router.api_route("/apps/{name}/", methods=["GET", "HEAD"], include_in_schema=False)
+async def page(request: Request, name: str, user=Security(apikey_auth)):
+    """An application's web page: what its endpoint serves at /."""
+    return await pass_on(request, name, b"/")
+
+
 @router.api_route("/apps/{name}/api", methods=FORWARDED_METHODS, include_in_schema=False)
 @router.api_route("/apps/{name}/api/{path:path}", methods=FORWARDED_METHODS, include_in_schema=False)
 async def forward(request: Request, name: str, user=Security(apikey_auth)):
+    # The path as sent, so that an encoded '/' stays encoded:
+    # '', 'apps', name, 'api', and the rest when there is any.
+    rest = request.scope["raw_path"].split(b"/", 4)[4:]
+    return await pass_on(request, name, b"/" + b"".join(rest))
+
+
+async def pass_on(request: Request, name: str, target: bytes):
+    """The application's answer to a request for target, a path of its own."""
     item = get_application(
         request.app.state.table_backend, request.app.state.applications_table, name
     )
@@ -165,11 +189,6 @@ async def forward(request: Request, name: str, user=Security(apikey_auth)):
 
     if hops > MAX_HOPS:
         return _error(508, f"this request has been through {MAX_HOPS} applications already")
-
-    # The path as sent, so that an encoded '/' stays encoded:
-    # '', 'apps', name, 'api', and the rest when there is any.
-    rest = request.scope["raw_path"].split(b"/", 4)[4:]
-    target = b"/" + b"".join(rest)
 
     if request.scope["query_string"]:
         target += b"?" + request.scope["query_string"]

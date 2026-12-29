@@ -192,6 +192,9 @@ query, body and headers as sent, `X-User-Id` included. The removed part
 arrives as `X-Forwarded-Prefix`. Bodies stream in both directions.
 WebSocket connections are not forwarded.
 
+`GET /apps/<name>/` is the application's web page, when it has one: what
+it serves at `/`.
+
 These requests are for quick answers: the platform gives up on an
 application that sends nothing for 30 seconds. An application whose
 answer waits on a model submits the job, passing on the caller's
