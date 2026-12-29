@@ -14,6 +14,7 @@ GitHub Pages or any web server, built with `marigold registry build`
 
 | Registry | Address | Holds |
 |---|---|---|
+| Marigold standard library | [stdlib.marigold.run](https://stdlib.marigold.run/) | building blocks for other applications: each serves an HTTP API, and tools to language models |
 | Marigold examples | [examples.marigold.run](https://examples.marigold.run/) | platform tests, benchmarks and small applications ([Examples](examples.md)) |
 | Marigold demos | [demos.marigold.run](https://demos.marigold.run/) | applications built on the platform ([Showcase](showcase.md)) |
 

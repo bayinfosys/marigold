@@ -36,6 +36,8 @@ Anything that drives models through the API:
 
 - an agent loop around an instruct model;
 - a document pipeline: extract text, embed, classify, summarise;
+- a service for other applications and for language models, such as
+  search over a set of documents;
 - a benchmark that records timing, tokens and power per request;
 - a conformance test for the platform itself.
 
@@ -58,6 +60,7 @@ new application is written against:
 
 | Step | Command | Page |
 |---|---|---|
+| Start one | the [template](https://github.com/bayinfosys/marigold-application-template) repository | [Building](building.md#start-from-the-template) |
 | Write the application | `marigold.toml`, `models.yaml`, code | [Building](building.md) |
 | Package it | `marigold application create` | [Building](building.md) |
 | Publish a registry | `marigold registry build`, GitHub Actions | [Publishing](publishing.md) |

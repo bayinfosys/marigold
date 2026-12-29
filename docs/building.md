@@ -6,19 +6,39 @@ nav_order: 3
 
 # Building an application
 
+## Start from the template
+
+[marigold-application-template](https://github.com/bayinfosys/marigold-application-template)
+holds a small working application, a test for it, and the workflow that
+publishes it. Press **Use this template** on GitHub, clone the
+repository it makes, and follow its README. It gives you:
+
+- an HTTP API that other applications can call, and that language models
+  can use as [tools](#tools);
+- a repository that is also a [registry](publishing.md), so that a `v*`
+  tag publishes what is in it.
+
+The rest of this page describes each part.
+
 ## Layout
 
 ```
-my-app/
-  marigold.toml     identity, model files, what to run
-  models.yaml       the models this application requires
-  main.py           the entrypoint
-  README.md
+my-registry/                  the repository
+  marigold-registry.toml      names the registry
+  my-app/                     one application
+    marigold.toml             identity, model files, what to run
+    models.yaml               the models this application requires
+    main.py                   the entrypoint
+    README.md
+  tests/                      tests, for every application here
+  .github/workflows/          tests every push, publishes every v* tag
 ```
 
-Beyond `marigold.toml`, the layout is the application's own. A larger
-application adds modules, data directories and further `models.yaml`
-files as it needs them.
+An application is one folder, and its archive holds what is in that
+folder. A repository can hold several, each packaged and installed on
+its own. Beyond `marigold.toml`, the layout of the folder is the
+application's. A larger application adds modules, data directories and
+further `models.yaml` files as it needs them.
 
 ## marigold.toml
 
@@ -329,9 +349,8 @@ working directory. The instance mounts whichever copy you start, so
 edits take effect on the next start.
 
 ```sh
-marigold cache init
 marigold application create ./my-app -o /tmp
-marigold application install /tmp/my-app-0.1.0.tar.gz
+marigold application install /tmp/my-app-local.tar.gz
 marigold cache populate my-app
 marigold application start ./my-app
 marigold application logs my-app
@@ -341,6 +360,21 @@ marigold application logs my-app
 directory, or an archive; the installed index is checked first. The
 cache container reads `models.yaml` from the installed copy, so after
 adding a model, reinstall and run `cache populate` again.
+
+`create` and `./my-app` take the path of the application's folder.
+`install`, `populate` and `logs` take its name, or for `install` an
+archive.
+
+## Testing
+
+Test an application through its own HTTP API, with a stand-in for the
+platform's. FastAPI's `TestClient` calls the application, and `httpx`'s
+`MockTransport` answers in place of the platform, so the tests need no
+platform, containers or models. The
+[template](#start-from-the-template) has an example.
+
+Keep the tests outside the application's folder, which keeps them out of
+its archive.
 
 ## Packaging
 

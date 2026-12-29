@@ -21,6 +21,9 @@ are for people and search engines.
 
 ## A registry repository
 
+[marigold-application-template](https://github.com/bayinfosys/marigold-application-template)
+is one, ready to copy with **Use this template** on GitHub.
+
 ```
 my-registry/
   marigold-registry.toml
@@ -86,11 +89,14 @@ and not to root.
 
 One-time settings in the registry repository:
 
-1. Settings, Pages, Source: **GitHub Actions**.
+1. Settings, Pages, Source: **GitHub Actions**. The workflow fails until
+   this is set.
 2. Settings, Environments, `github-pages`, Deployment branches and tags:
    add a **tag** rule for `v*`.
 
-Add `.github/workflows/publish.yaml`:
+Add `.github/workflows/publish.yaml`. Both versions in it name the
+marigold release that builds the registry; use the one your applications
+are written for, since an earlier release refuses keys it does not know:
 
 <!-- {% raw %} Liquid raw block, so marigold.run renders the expressions below as written -->
 ```yaml
@@ -113,9 +119,9 @@ concurrency:
 
 jobs:
   registry:
-    uses: bayinfosys/marigold/.github/workflows/registry.yml@v0.8.1
+    uses: bayinfosys/marigold/.github/workflows/registry.yml@v0.9.0
     with:
-      marigold-version: "0.8.1"
+      marigold-version: "0.9.0"
       site-builder: ghcr.io/bayinfosys/jekyll-site-builder:v0.0.2
       deploy: ${{ startsWith(github.ref, 'refs/tags/v') }}
 ```
@@ -148,7 +154,9 @@ domain, and add a `CNAME` record for that name pointing at
 `<owner>.github.io`. The project's registries use subdomains of
 `marigold.run`, such as `examples.marigold.run`. The workflow takes the
 site address from Pages, so the catalogue's absolute links follow the
-custom domain without further changes.
+custom domain without further changes. Tick **Enforce HTTPS** beside it
+before publishing. The addresses are written when the registry is built,
+so after changing either setting, push a new tag.
 
 ## Publishing elsewhere
 
