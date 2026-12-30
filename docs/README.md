@@ -19,6 +19,7 @@ A file with front matter is published; a file without it is not.
 
 - [Applications](applications.md) -- what an application is, and the three layers it runs in.
 - [Building](building.md) -- `marigold.toml`, `models.yaml`, the instance contract, packaging.
+- [Evals](evals.md) -- scoring an application on data, with every combination of its models.
 - [Porting](porting.md) -- bringing an existing AI application to Marigold.
 - [Publishing](publishing.md) -- registries, and publishing one with GitHub Pages or any static host.
 - [Installing](installing.md) -- adding registries, installing by name, dependencies.

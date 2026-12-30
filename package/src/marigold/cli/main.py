@@ -119,6 +119,18 @@ def build_parser() -> argparse.ArgumentParser:
     app_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit, don't tail")
     app_logs_p.set_defaults(func=commands.cmd_application_logs)
 
+    evaluate_p = app_sub.add_parser(
+        "evaluate",
+        help="score the application on its evals, with every combination of its models",
+    )
+    evaluate_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
+    evaluate_p.add_argument("--dataset", action="append", default=[], metavar="NAME", help="only this dataset; may be repeated")
+    evaluate_p.add_argument("--alias", action="append", default=[], metavar="ALIAS=VALUE", help="try this as the alias: a model, or a model type for all of them; may be repeated")
+    evaluate_p.add_argument("--limit", type=int, metavar="N", help="only the first N rows of each dataset")
+    evaluate_p.add_argument("--add-data", action="append", default=[], metavar="FILE", help="a data.toml of your own, beside the application's")
+    evaluate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="a models.yaml of your own, beside the application's")
+    evaluate_p.set_defaults(func=commands.cmd_application_evaluate)
+
     create_p = app_sub.add_parser("create", help="build an application archive from a directory")
     create_p.add_argument("target", nargs="?", default=".", help="application directory")
     create_p.add_argument("-o", "--output", default=".", help="output directory, or a filename ending in .tar.gz")
@@ -227,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     populate_p = cache_sub.add_parser("populate", help="download the models an installed application declares")
     populate_p.add_argument("target", nargs="?", default=".", help="installed application name")
     populate_p.add_argument("--prune", action="store_true", help="remove cached models this application does not declare")
+    populate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="a models.yaml of your own, downloaded with the application's")
     populate_p.set_defaults(func=commands.cmd_cache_populate)
 
     list_p = cache_sub.add_parser("list", help="cached model names, one per line")

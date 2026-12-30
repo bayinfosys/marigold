@@ -208,13 +208,20 @@ class ModelCatalogueContext:
     cache_path: Path
 
     @classmethod
-    def load(cls, application: Optional[str] = None) -> "ModelCatalogueContext":
+    def load(
+        cls, application: Optional[str] = None, added: Optional[list[str]] = None
+    ) -> "ModelCatalogueContext":
         cache_path = Path(os.getenv("CACHE_DIR", "/models"))
 
         if application is None:
             return cls(models=[], cache_path=cache_path)
 
-        return cls(models=_application_models(Path(application)), cache_path=cache_path)
+        # An added file replaces the application's entry for the same model.
+        models = {
+            (item.type, item.name): item
+            for item in _application_models(Path(application)) + load_catalogue_from_yaml(added or [])
+        }
+        return cls(models=list(models.values()), cache_path=cache_path)
 
 
 # ---------------------------------------------------------------------------
@@ -290,7 +297,9 @@ def _prune_undeclared(items: list[ModelCatalogueItem], cache_path: Path) -> list
     return pruned
 
 
-def populate(application: Optional[str] = None, prune: bool = False) -> CommandResult:
+def populate(
+    application: Optional[str] = None, prune: bool = False, added: Optional[list[str]] = None
+) -> CommandResult:
     """Create the platform tables, register the installed applications,
     then cache and register one application's models.
 
@@ -308,7 +317,7 @@ def populate(application: Optional[str] = None, prune: bool = False) -> CommandR
     from marigold.core.catalogue import register_model, sync_applications
     from marigold.core.database import DatabaseUnavailable, get_database_connection
 
-    ctx = ModelCatalogueContext.load(application)
+    ctx = ModelCatalogueContext.load(application, added)
     ctx.cache_path.mkdir(parents=True, exist_ok=True)
 
     hf_token = os.environ.get("HF_TOKEN", "")
@@ -406,6 +415,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="application directory, as this container sees it",
     )
     pop.add_argument(
+        "--models",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="a models.yaml beside the application's; may be repeated",
+    )
+    pop.add_argument(
         "--prune",
         action="store_true",
         help="remove cached models this application does not declare",
@@ -430,7 +446,7 @@ def main():
 
     try:
         if args.command == "populate":
-            result, success = populate(args.application, prune=args.prune)
+            result, success = populate(args.application, prune=args.prune, added=args.models)
 
         elif args.command == "inspect-cache":
             result, success = inspect_cache(as_json=args.as_json, application=args.application)

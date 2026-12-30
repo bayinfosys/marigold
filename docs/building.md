@@ -73,6 +73,8 @@ EXAMPLE_SETTING = "value"
 | `[execution].image` | no | the container image the instance runs in |
 | `[execution].name` | no | a different name for the instance's containers |
 | `[environment]` | no | variables passed to the containers unchanged |
+| `[aliases]` | no | the models the application takes as parameters, [below](#aliases) |
+| `[evals]` | no | what `application evaluate` calls; see [Evals](evals.md) |
 
 Unknown sections and keys are errors, so a misspelt key fails when the
 file is read. Host settings (`[platform]`, `[storage]`, `[database]`,
@@ -288,6 +290,30 @@ Check a file without downloading anything:
 marigold cache validate ./my-app
 ```
 
+### Aliases
+
+An alias is the application's own name for a model it takes as a
+parameter. `marigold.toml` declares each with its initial value:
+
+```toml
+[aliases]
+embedding = "sentence-transformers/all-minilm-l6-v2"
+reranker = "text-similarity"
+```
+
+| Value | Stands for |
+|---|---|
+| a model, `baai/bge-m3` | that model |
+| a model type, `text-similarity` | the first model of the type in `models.yaml`; when it lists none, the platform's first by name |
+| both, `text-embedding/openai/clip-vit-base-patch32` | that model, for a name with several types |
+
+`models.yaml` lists models and knows nothing of aliases. A model without
+one is a model the application always uses.
+
+`marigold application evaluate` gives an application each combination of
+its models; see [Evals](evals.md). Giving a value at `application start`
+is not built yet.
+
 ### Model settings
 
 `settings:` holds values the worker passes to the model's loader and
@@ -443,7 +469,7 @@ current.
 - Services supplied by the application: its own compose file, so an
   application with a web interface publishes its own port. See
   [Porting](porting.md#applications-with-a-web-interface).
-- Model placeholders: `$name` in model fields, with defaults in `models.yaml` and overrides at start.
+- Aliases at start: `application start --alias name=value`, and `$name` in model fields.
 - Runs: a runs API, run records, and a handler interface for applications that serve many requests.
 - Interpreted applications: Prompt and PromptLoop kinds defined by role files.
 - Instance expansion: several containers from one application, parameterised by a list or a seed (`MARIGOLD_INSTANCE_SEED`), up to `max_count`.

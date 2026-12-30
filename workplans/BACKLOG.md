@@ -199,12 +199,17 @@ downloads: in CI, and while developing an application.
 
 ## Model placeholders
 
-An application names its models by placeholder, and the host can
-replace each one at start.
+An application takes its models as parameters, called aliases, and the
+host can give each one at start.
 
-- `placeholders` on a models.yaml entry; `$name` in model fields
-- `--model name=x` at start overrides the default
-- packaging fails when a placeholder has no default
+- `[aliases]` in marigold.toml exists, for `application evaluate`: each
+  alias with its initial value, a model or a model type
+- `application start --alias name=value`, by the same rules
+- the container is given the models that were chosen, and `$name` in the
+  model field of a prompt is replaced
+- packaging fails when a `$name` is not an alias
+- `application evaluate` starts the application with each combination,
+  for one whose API takes no model
 - acceptance: one application runs on two models with no file changed
 
 ## Prompt applications

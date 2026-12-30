@@ -11,13 +11,15 @@ import subprocess
 import sys
 import tempfile
 
+from importlib.resources import files
 from pathlib import Path
 
 import httpx
 
 from marigold.core import model_cache
+from marigold.core.catalogue import load_catalogue_from_yaml
 
-from marigold.cli import applications, archives, databases, manifest, registries, registry
+from marigold.cli import applications, archives, databases, evals, manifest, registries, registry
 from marigold.cli.registry_config import REGISTRY_CONFIG_NAME, load_registry_config
 from marigold.cli.compose import (
     DEFAULT_EXECUTION_IMAGE,
@@ -36,7 +38,7 @@ from marigold.cli.compose import (
     run_compose,
     run_project_compose,
 )
-from marigold.cli.application_config import version_note
+from marigold.cli.application_config import EvalsSection, version_note
 from marigold.cli.config import (
     APPLICATION_CONFIG_NAME,
     host_config_path,
@@ -479,6 +481,172 @@ def cmd_application_logs(args):
 # application: build and install
 # ---------------------------------------------------------------------------
 
+def _existing_file(name: str) -> Path:
+    path = Path(name).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"no file {name}")
+    return path
+
+
+def _platform_get(base: str, path: str):
+    try:
+        return _api_get(base, path)
+    except httpx.HTTPError as e:
+        raise LookupError(f"the platform does not answer at {base} ({e}); run: marigold platform start") from None
+
+
+def _check_running(application_dir: Path, installed_name: str):
+    """The platform serves the installed application, so that has to be
+    the one whose evals are run."""
+    record = applications.load_installed().get(installed_name)
+
+    if record is None:
+        raise LookupError(f"'{installed_name}' has an API and is not installed, so the platform does not serve it")
+
+    if manifest.manifest_text(Path(record["root"])) != manifest.manifest_text(application_dir):
+        raise ValueError(
+            f"{application_dir} differs from the installed '{installed_name}', which is the one "
+            "that runs. Install it and start it again first"
+        )
+
+
+def cmd_application_evaluate(args):
+    """Score an application on its evals, with every combination of models.
+
+    This resolves the data, the models and what identifies each
+    combination, and writes them down as a plan. marigold.evals.run
+    carries the plan out in a container like the application's own.
+    """
+    application_dir, config, env = _application(args.target)
+    name = env["MARIGOLD_APPLICATION_NAME"]
+    folder = application_dir / evals.EVALS_FOLDER
+    datasets = {}
+
+    if (folder / evals.DATA_TOML).exists():
+        datasets.update(evals.read_datasets(folder / evals.DATA_TOML))
+
+    for file in args.add_data:
+        extra = evals.read_datasets(_existing_file(file))
+        for replaced in sorted(extra.keys() & datasets.keys()):
+            print(f"marigold: dataset {replaced} is taken from {file}", file=sys.stderr)
+        datasets.update(extra)
+
+    if not datasets:
+        print(f"marigold: warning: '{name}' has no evals", file=sys.stderr)
+        sys.exit(0)
+
+    if unknown := [d for d in args.dataset if d not in datasets]:
+        raise ValueError(f"no dataset {', '.join(unknown)}; there are: {', '.join(datasets)}")
+
+    if args.limit is not None and args.limit < 1:
+        raise ValueError("--limit must be 1 or more")
+
+    datasets = {d: datasets[d] for d in args.dataset or datasets}
+    section = EvalsSection.model_validate(config.get("evals", {}))
+    has_api = bool(setting(config, "application", "endpoint"))
+    has_code = (folder / "evaluate.py").exists()
+
+    if has_api:
+        _check_running(application_dir, setting(config, "application", "name", name))
+
+        for d, (dataset, _) in datasets.items():
+            if not (dataset.operation or section.operation or has_code):
+                raise ValueError(
+                    f"'{name}' has an API, and nothing says which operation takes the rows of {d}. "
+                    'Write operation = "..." under [evals] in marigold.toml'
+                )
+
+    # -- the models --
+
+    models_yaml = application_dir / "models.yaml"
+    items = []
+
+    if setting(config, "application", "models_yaml") or models_yaml.exists():
+        items += applications.application_models(application_dir, config)
+
+    items += load_catalogue_from_yaml([str(_existing_file(f)) for f in args.add_models])
+    own = list(dict.fromkeys((item.type.value, item.name) for item in items))
+
+    base = load_host_config().api_url()
+    platform = {
+        (m["type"], m["name"]): m for m in _platform_get(base, "/models") if not m["failed_reason"]
+    }
+
+    declared = config.get("aliases", {}) or ({} if has_api else evals.only_models(own))
+    choice = evals.candidates(declared, section.aliases, args.alias, own, list(platform))
+    skipped = sorted({name for keys in choice.values() for type, name in keys if (type, name) not in platform})
+
+    if skipped:
+        added_files = "".join(f" --add-models {f}" for f in args.add_models)
+        print(
+            f"marigold: skipped, not in the cache or failed to load: {', '.join(skipped)}\n"
+            f"  marigold cache populate {name}{added_files}", file=sys.stderr,
+        )
+
+    choice = {alias: [key for key in keys if key in platform] for alias, keys in choice.items()}
+
+    if empty := [alias for alias, keys in choice.items() if not keys]:
+        raise LookupError(f"no model is ready for {', '.join(empty)}")
+
+    variations = evals.combinations(choice)
+
+    # -- the data --
+
+    cache = cache_paths(cache_dir_from_config(config))
+    mounts, found = [], {}
+
+    for number, (d, (dataset, base_folder)) in enumerate(datasets.items()):
+        path, sha256 = evals.fetch(d, dataset, base_folder, cache["datasets"])
+        inside = f"/data/{number}"
+        mounts += ["-v", f"{path}:{inside}:ro"]
+        found[d] = (dataset, sha256, inside)
+
+    # -- the plan --
+
+    cases = evals.make_cases(
+        section=section, datasets=found, variations=variations, platform=platform,
+        host=evals.host_details(marigold_version(), load_host_config().models.model_dump(mode="json", exclude_defaults=True)),
+        digest=manifest.text_digest(manifest.manifest_text(application_dir)), limit=args.limit,
+    )
+
+    print(
+        f"marigold: evaluating '{name}': {len(found)} dataset(s), "
+        + (" x ".join(f"{len(keys)} {alias}" for alias, keys in choice.items()) or "no aliases to vary")
+        + f" = {len(cases)} evaluation(s)", file=sys.stderr,
+    )
+
+    results = cache["applications"] / name / evals.EVALS_FOLDER
+
+    for made in (results, results.parent / "outputs"):
+        made.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        plan = Path(tmp) / "plan.json"
+        plan.write_text(json.dumps({"application": name, "cases": cases}))
+        Path(tmp).chmod(0o755)
+
+        returncode = run_compose(
+            application_dir, config,
+            [
+                # The application's own container keeps running. This one
+                # has the same limits, and no database.
+                "run", "--rm", "--no-deps",
+                "-v", f"{files('marigold.evals')}:/runtime/marigold/evals:ro",
+                "-v", f"{plan}:/plan.json:ro",
+                "-v", f"{results}:/evals",
+                *mounts,
+                "-e", "PYTHONPATH=/runtime", "-e", "PYTHONDONTWRITEBYTECODE=1",
+                "executor", "python", "-m", "marigold.evals.run", "/plan.json",
+            ],
+            env={**env, "COMPOSE_IGNORE_ORPHANS": "true"},
+            project=application_project(name),
+            compose_file_names=["executor"],
+        )
+
+    print(f"\nmarigold: results are in {results}", file=sys.stderr)
+    sys.exit(returncode)
+
+
 def cmd_application_create(args):
     """Build an application archive from an application directory."""
     source = Path(args.target).resolve()
@@ -711,13 +879,21 @@ def cmd_cache_populate(args):
         "--application", application_in_container,
     ]
 
+    # Files from anywhere on this host, which the container sees one by one.
+    mounts = []
+
+    for number, name in enumerate(args.add_models):
+        inside = f"/added/{number}/models.yaml"
+        mounts += ["-v", f"{_existing_file(name)}:{inside}:ro"]
+        command += ["--models", inside]
+
     if args.prune:
         print("marigold: pruning models absent from this application", file=sys.stderr)
         command.append("--prune")
 
     sys.exit(run_compose(
         application_dir, config,
-        ["run", "--rm", "cache-init", *command],
+        ["run", "--rm", *mounts, "cache-init", *command],
         env=env,
     ))
 

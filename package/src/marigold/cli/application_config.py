@@ -1,6 +1,6 @@
 """marigold.toml as a validated object.
 
-An application config has three sections:
+An application config has five sections:
 
     [application]  identity and contents: name, description,
                    marigold_version, models_yaml, compose_files, requires, database,
@@ -8,6 +8,10 @@ An application config has three sections:
     [execution]    the application's containers: name, image, command
     [environment]  compose variables, received by a service whose
                    compose file names them
+    [aliases]      the models the application takes as parameters, each
+                   with its initial value (marigold.cli.aliases)
+    [evals]        for `application evaluate`: the operation that is
+                   called, and where the output is in its answer
 
 Unknown sections and unknown keys are errors, so a misspelt key fails
 when the config is read. Host sections and earlier section names are
@@ -22,12 +26,15 @@ form. canonical_name() is for lookups, where a user typing
 
 import re
 
+from typing import Annotated
+
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
@@ -104,6 +111,10 @@ def parse_requirement(text: str) -> tuple[str | None, Requirement]:
 
     check_name(requirement.name)
     return base, requirement
+
+
+# Also the name of a request field, so it is written as one.
+Alias = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class _Section(BaseModel):
@@ -197,10 +208,32 @@ class ExecutionSection(_Section):
         return None if value is None else check_name(value)
 
 
+class EvalsSection(_Section):
+    """What an evaluation calls, and the values it tries.
+
+    aliases    {alias: values to try}. One left out is tried with every
+               model of its type
+    operation  the operation of the application's API that takes a row
+    output     where the output is in the answer, such as "items.id"
+    """
+
+    aliases: dict[Alias, list[str]] = {}
+    operation: str | None = None
+    output: str | None = None
+
+
 class ApplicationConfig(_Section):
     application: ApplicationSection = Field(default_factory=ApplicationSection)
     execution: ExecutionSection = Field(default_factory=ExecutionSection)
     environment: dict[str, str | int | float | bool] = {}
+    aliases: dict[Alias, str] = {}
+    evals: EvalsSection = Field(default_factory=EvalsSection)
+
+    @model_validator(mode="after")
+    def _evals_aliases(self):
+        if unknown := sorted(self.evals.aliases.keys() - self.aliases.keys()):
+            raise ValueError(f"evals.aliases: not under [aliases]: {', '.join(unknown)}")
+        return self
 
 
 def validate_application_config(data: dict, source) -> ApplicationConfig:
