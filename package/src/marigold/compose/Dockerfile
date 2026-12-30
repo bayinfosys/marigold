@@ -2,8 +2,9 @@
 #
 # Marigold -- consolidated multi-stage Dockerfile.
 #
-# Four build targets:
+# Five build targets:
 #   api         -- FastAPI app. No torch at all.
+#   evals       -- an application's evals. No torch.
 #   cache       -- weight download CLI (model_cli.py). Needs the full
 #                  torch-cpu + transformers/diffusers/pydub stack, since
 #                  models.load_all() imports every handler module to
@@ -15,6 +16,7 @@
 #
 # Build:
 #   docker build --target api        -t marigold-api .
+#   docker build --target evals      -t marigold-evals .
 #   docker build --target cache      -t marigold-cache .
 #   docker build --target worker-cpu -t marigold-worker .
 #   docker build --target worker-gpu -t marigold-worker:gpu .
@@ -83,7 +85,7 @@ COPY package/src/marigold/compose/environment/base.requirements.txt /tmp/require
 RUN pip install --no-cache-dir --break-system-packages -r /tmp/requirements.txt
 
 # ---------------------------------------------------------------------------
-# base: plain Python, no torch. Ancestor of api only.
+# base: plain Python, no torch. Ancestor of api and evals.
 # ---------------------------------------------------------------------------
 FROM $BASE_IMAGE AS base
 
@@ -112,6 +114,21 @@ ARG GIT_TAG=unknown
 ENV BUILD_VERSION=${GIT_TAG}
 
 CMD ["uvicorn", "marigold.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# ---------------------------------------------------------------------------
+# evals: runs one application's evals and exits. No torch, and nothing of
+# the application's own runtime. Its arguments are the command's options.
+# ---------------------------------------------------------------------------
+FROM base AS evals
+
+COPY package/src .
+
+ARG GIT_TAG=unknown
+ENV BUILD_VERSION=${GIT_TAG} \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+ENTRYPOINT ["python3", "-m", "marigold.evals"]
 
 # ---------------------------------------------------------------------------
 # cache: weight download CLI. Same Python stack as worker-cpu, no ffmpeg.

@@ -1,0 +1,42 @@
+# The evals of one application: a container that calls it and exits.
+#
+# Run by `marigold application evaluate`, beside the application's own
+# container and in its compose project. It holds nothing of the
+# application's runtime, so it is the same for every language. The CLI
+# mounts the application's marigold.toml, models.yaml and evals/ at
+# /application, and what the user adds at /added, all
+# read-only.
+
+services:
+  evals:
+    image: ${MARIGOLD_EVALS_IMAGE:-ghcr.io/bayinfosys/marigold-evals:latest}
+    pull_policy: missing
+    user: ${MARIGOLD_USER:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${MARIGOLD_EXECUTOR_MEMORY:-4g}
+    cpus: ${MARIGOLD_EXECUTOR_CPUS:-2}
+    pids_limit: ${MARIGOLD_EXECUTOR_PIDS:-512}
+    environment:
+      MARIGOLD_API_BASE: http://api:8000
+      MARIGOLD_APPLICATION_NAME: ${MARIGOLD_APPLICATION_NAME:-application}
+      MARIGOLD_APPLICATION_DIGEST: ${MARIGOLD_APPLICATION_DIGEST:-}
+      HOME: /tmp
+    volumes:
+      - type: bind
+        source: ${MARIGOLD_APPLICATIONS_DIR:-~/.marigold/cache/data/applications}/${MARIGOLD_APPLICATION_NAME:-application}/evals
+        target: /results
+        bind:
+          create_host_path: false
+    restart: "no"
+    labels:
+      svc.marigold.description: "Evals of one application, run against its API"
+    networks: [applications]
+
+networks:
+  applications:
+    name: marigold-applications
+    external: true

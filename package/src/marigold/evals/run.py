@@ -1,8 +1,7 @@
-"""Carry out a plan: python -m marigold.evals.run plan.json
+"""Carry out the cases of a plan, each one dataset with one combination of
+models. A case goes through six steps:
 
-The plan is a list of cases, each one dataset with one combination of
-models. A case goes through five steps:
-
+    fetch     returns the dataset's file, when data.toml gives a url
     load      yields the dataset's Documents and Rows
     prepare   gives the application the Documents
     submit    sends one Row to the application, and returns its output
@@ -19,7 +18,9 @@ line per row, and run.json once every row has been answered. A finished
 case is read and not run again. An unfinished one resumes.
 """
 
+import contextlib
 import csv
+import fcntl
 import importlib.util
 import inspect
 import json
@@ -27,21 +28,18 @@ import os
 import statistics
 import sys
 import time
-import zipfile
 
 from pathlib import Path
 
-import httpx
-
-from marigold.evals.application import Application, RequestFailed, SetupError
+from marigold.evals.application import Application, SetupError
+from marigold.evals.fetch import download
 from marigold.evals.loaders import LOADERS
+from marigold.evals.plan import sha256_of
 from marigold.evals.records import Document, Row
 from marigold.evals.scoring import find_score
 
-EVALS_DIR = Path("/app/evals")
-RESULTS_DIR = Path("/evals")
-
 VALUES = {
+    "target": "fetch: where to put the file",
     "dataset": "the dataset's entry in data.toml, with path as the file on disk",
     "models": "the model for each alias, {alias: name}",
     "application": "the application: call(operation, **fields), model(type, name, **fields)",
@@ -57,6 +55,11 @@ VALUES = {
 # ---------------------------------------------------------------------------
 # The steps
 # ---------------------------------------------------------------------------
+
+def fetch(dataset, target):
+    download(dataset["url"], target)
+    return target
+
 
 def load(dataset):
     if dataset["format"] not in LOADERS:
@@ -109,19 +112,18 @@ def log(record):
     pass
 
 
-STEPS = {f.__name__: f for f in (load, prepare, submit, score, log)}
+STEPS = {f.__name__: f for f in (fetch, load, prepare, submit, score, log)}
 
 
-def steps() -> dict:
-    """The default steps, with the application's own in their place."""
-    path = EVALS_DIR / "evaluate.py"
+def steps(folder: Path) -> dict:
+    """The default steps, with those of the application's evals folder in
+    their place."""
+    path = folder / "evaluate.py"
 
     if not path.exists():
         return dict(STEPS)
 
-    # So that evaluate.py can import what is beside it, and the
-    # application's own modules.
-    sys.path[:0] = [str(EVALS_DIR), str(EVALS_DIR.parent)]
+    sys.path.insert(0, str(folder))     # evaluate.py can import what is beside it
     spec = importlib.util.spec_from_file_location("evaluate", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["evaluate"] = module
@@ -176,6 +178,32 @@ def earlier_rows(path: Path) -> dict[str, dict]:
     return rows
 
 
+def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
+    """Where a dataset's file is, fetched if it is not there yet. It is
+    kept by its sha256, so it may also be put there by hand."""
+    if dataset["path"]:
+        return dataset["path"]
+
+    file = target = kept / dataset["sha256"]
+    placed = target.exists()
+
+    if not placed:
+        try:
+            file = Path(run_step(own_steps["fetch"], {**values, "target": target}))
+        except SetupError as e:
+            raise SetupError(
+                f"{dataset['name']}: {e}\nThe same file from anywhere else will do. Put it in the "
+                f"results folder as {kept.name}/{dataset['sha256']}"
+            ) from None
+
+    if (found := sha256_of(file)) != dataset["sha256"]:
+        if file == target and not placed:
+            target.unlink()
+        raise SetupError(f"{dataset['name']}: the file has sha256 {found}, and data.toml says {dataset['sha256']}")
+
+    return str(file)
+
+
 def check(case: dict, own_steps: dict, application: Application):
     """Refuse what would run and mean nothing."""
     dataset = case["dataset"]
@@ -195,20 +223,53 @@ def check(case: dict, own_steps: dict, application: Application):
             )
 
 
-def run_case(case: dict, own_steps: dict, application: Application, folder: Path) -> dict:
+def run_case(case: dict, own_steps: dict, application: Application, results: Path) -> dict:
     """Run one case, or read it when it is finished. Returns its summary."""
-    finished, rows_file = folder / "run.json", folder / "rows.jsonl"
+    folder = results / case["key"]
+    finished = folder / "run.json"
 
     if finished.exists():
         return {**json.loads(finished.read_text())["summary"], "stored": True}
 
-    dataset = case["dataset"]
+    folder.mkdir(parents=True, exist_ok=True)
+
+    with alone(folder):
+        summary = run_rows(case, own_steps, application, results)
+
+        if not summary["errors"]:
+            part_file = finished.with_suffix(".part")
+            part_file.write_text(json.dumps({**case, "summary": summary}, indent=2, ensure_ascii=False))
+            part_file.rename(finished)
+
+    return {**summary, "stored": False}
+
+
+@contextlib.contextmanager
+def alone(folder: Path):
+    """Hold a case's folder. Two evaluations with the same key would write
+    the same rows, and what prepare stores under the key they would
+    replace and delete for each other. The hold ends with the process."""
+    handle = os.open(folder, os.O_RDONLY)
+
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    except BlockingIOError:
+        raise SetupError("another evaluation is running this one") from None
+    finally:
+        os.close(handle)
+
+
+def run_rows(case: dict, own_steps: dict, application: Application, results: Path) -> dict:
+    """Answer and score every row of a case. Returns the summary."""
+    rows_file = results / case["key"] / "rows.jsonl"
+    dataset = dict(case["dataset"])
     values = {"dataset": dataset, "models": case["models"], "application": application, "key": case["key"], "case": case}
+    dataset["path"] = data_file(dataset, own_steps, results / "data", values)
 
     def records(kind):
         return (r for r in run_step(own_steps["load"], values) if isinstance(r, kind))
 
-    folder.mkdir(parents=True, exist_ok=True)
     done = earlier_rows(rows_file)
     started = time.monotonic()
 
@@ -218,7 +279,7 @@ def run_case(case: dict, own_steps: dict, application: Application, folder: Path
     values["prepared"] = next(generator, None) if generator else preparing
     prepare_seconds = time.monotonic() - started
 
-    results = []
+    answered = []
 
     try:
         with open(rows_file, "w", encoding="utf-8") as f:
@@ -236,30 +297,23 @@ def run_case(case: dict, own_steps: dict, application: Application, folder: Path
                 seen.add(row.id)
 
                 if row.id in done:
-                    results.append(done[row.id])
+                    answered.append(done[row.id])
                     continue
 
                 record = run_row(row, case, own_steps, values)
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
                 f.flush()
                 run_step(own_steps["log"], {**values, "record": record})
-                results.append(record)
-                progress(number, results)
+                answered.append(record)
+                progress(number, answered)
     finally:
         if generator:
             next(generator, None)
 
-    if not results:
+    if not answered:
         raise SetupError(f"{dataset['name']} has no rows")
 
-    summary = summarise(results, prepare_seconds)
-
-    if not summary["errors"]:
-        part_file = finished.with_suffix(".part")
-        part_file.write_text(json.dumps({**case, "summary": summary}, indent=2, ensure_ascii=False))
-        part_file.rename(finished)
-
-    return {**summary, "stored": False}
+    return summarise(answered, prepare_seconds)
 
 
 def run_row(row: Row, case: dict, own_steps: dict, values: dict) -> dict:
@@ -362,39 +416,29 @@ def show(title: str, rows: list[list[str]]):
         print("  " + "  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
 
 
-def main(plan_file: str) -> int:
-    plan = json.loads(Path(plan_file).read_text())
-    platform = os.environ["MARIGOLD_API_BASE"]
-    cases = plan["cases"]
+def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path) -> int:
+    """Run every case, print a table for each dataset, and return the
+    exit code."""
+    own_steps = steps(evals)
 
-    try:
-        own_steps = steps()
+    for number, case in enumerate(cases, 1):
+        application = Application(platform, name, case["key"])
+        models = ", ".join(f"{alias}={model}" for alias, model in case["models"].items())
+        print(f"[{number}/{len(cases)}] {case['dataset']['name']}  {models}", file=sys.stderr, flush=True)
 
-        for number, case in enumerate(cases, 1):
-            application = Application(platform, plan["application"], case["key"])
-            models = ", ".join(f"{alias}={name}" for alias, name in case["models"].items())
-            print(f"[{number}/{len(cases)}] {case['dataset']['name']}  {models}", file=sys.stderr, flush=True)
+        check(case, own_steps, application)
+        case["summary"] = run_case(case, own_steps, application, results)
 
-            check(case, own_steps, application)
-            case["summary"] = run_case(case, own_steps, application, RESULTS_DIR / case["key"])
+        if sys.stderr.isatty():
+            print("\r", end="", file=sys.stderr)
+        if case["summary"]["stored"]:
+            print("  nothing has changed: read from the stored results", file=sys.stderr)
 
-            if sys.stderr.isatty():
-                print("\r", end="", file=sys.stderr)
-            if case["summary"]["stored"]:
-                print("  nothing has changed: read from the stored results", file=sys.stderr)
-    except (SetupError, RequestFailed, httpx.HTTPError, zipfile.BadZipFile, ValueError, OSError) as e:
-        print(f"marigold: {e}", file=sys.stderr)
-        return 1
-
-    with open(RESULTS_DIR / "summary.csv", "w", newline="", encoding="utf-8") as f:
+    with open(results / "summary.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        for name in dict.fromkeys(case["dataset"]["name"] for case in cases):
-            rows = table([case for case in cases if case["dataset"]["name"] == name])
-            show(name, rows)
-            writer.writerows([["dataset", *rows[0]], *([name, *row] for row in rows[1:])])
+        for dataset in dict.fromkeys(case["dataset"]["name"] for case in cases):
+            rows = table([case for case in cases if case["dataset"]["name"] == dataset])
+            show(dataset, rows)
+            writer.writerows([["dataset", *rows[0]], *([dataset, *row] for row in rows[1:])])
 
     return 1 if any(case["summary"]["errors"] for case in cases) else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))

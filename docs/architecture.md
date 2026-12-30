@@ -86,6 +86,11 @@ stops every application first, then the platform: the platform's compose project
 owns the `marigold-applications` network, and removing it beneath a
 stopped instance leaves that instance unable to start.
 
+**Evals.** What scores an application, in a container of its own from the
+image `marigold-evals`. `application evaluate` starts it in the
+application's project, and it exits when it is done. It reaches the
+application through the platform's API. See [Evals](evals.md).
+
 ---
 
 ## Code layers

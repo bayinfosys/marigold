@@ -26,8 +26,14 @@ animals
   acme/embed-b  acme/rank-b  0.333    0.000     0/3     02cf2a483661
 ```
 
-The best is first, by the first score. The command exits 1 when a row
-failed, and 0 with a warning for an application without evals.
+The best is first, by the first score.
+
+The evaluation runs in a container of its own, from the image
+`marigold-evals`. It calls the application at `/apps/<name>/api`, as any
+other program does, so it is the same for an application in any
+language, and the application's image holds nothing for it. The command
+exits 1 when a row failed, and 0 with a warning for an application
+without evals.
 
 ## Files
 
@@ -89,8 +95,8 @@ score = ["contains"]
 |---|---|
 | `format` | `csv` or `beir` |
 | `path` | a file or folder, relative to this file |
-| `url` | an `https://` address, in place of `path`. The file is downloaded once |
-| `sha256` | of the file. Needed with `url`; leave it out to be told what it is |
+| `url` | an `https://` address, in place of `path`. The file is fetched once, and kept |
+| `sha256` | of the file, as `sha256sum` gives it. Needed with `url` |
 | `licence`, `description`, `notes` | for people |
 | `score` | the scores, the most important first |
 | `expected` | csv: the column with the answer |
@@ -144,25 +150,27 @@ A model that is not in the cache is skipped, and named.
 
 ## Results
 
-Results are in the cache, at
-`data/applications/<name>/evals/<key>/`: `rows.jsonl` has each row's
-input, output, scores, time, usage and error, and `run.json` the
-summary, the host and the models. `evals/summary.csv` is the table of
-the last command.
+Results are in the cache, at `data/applications/<name>/evals/`. In it,
+`<key>/rows.jsonl` has each row's input, output, scores, time, usage and
+error, and `<key>/run.json` the summary, the host and the models.
+`summary.csv` is the table of the last command, and `data/` holds the
+files that were fetched.
 
 The key is a hash of what the result depends on:
 
-- the host: GPUs with their drivers, CPU, memory, the marigold version
-  and `[models]` in marigold-host.toml
+- the host, as `GET /status/system` gives it: the hardware and libraries
+  of the workers that are running, the marigold version, and `[models]`
+  in marigold-host.toml
 - the application's [digest](manifests.md)
 - the dataset, by its sha256
-- the models, as models.yaml has them
+- the models, as the platform's catalogue has them
 
 While none of them changes, the result is read and nothing is computed.
 A new driver, a new release of marigold or a changed setting gives a new
 key, so scores before and after can be compared. An evaluation that was
 interrupted continues where it stopped, and rows that failed are tried
-again. To compute a result again, delete its folder.
+again. To compute a result again, delete its folder. An evaluation that
+another command is running is refused.
 
 Limits:
 
@@ -172,15 +180,17 @@ Limits:
   key as their `nonce`, and are computed again.
 - A model's usage is recorded for rows that go straight to it. An
   application may call any number of models, so its usage is unknown.
-- The host is the machine the command runs on.
+- A worker that stopped is reported for up to 3 minutes, and counts as
+  running until then.
 
 ## Steps of your own
 
-An evaluation has five steps, and `evals/evaluate.py` replaces any of
+An evaluation has six steps, and `evals/evaluate.py` replaces any of
 them by defining a function of its name:
 
 | Step | Does | By default |
 |---|---|---|
+| `fetch` | puts a dataset's file at `target` and returns the path | downloads its `url` |
 | `load` | yields the dataset's `Row`s and `Document`s | reads `format` |
 | `prepare` | gives the application the documents | refuses a dataset that has any |
 | `submit` | sends one row to the application and returns the answer | calls `operation` with the row's fields and the models |
@@ -188,7 +198,7 @@ them by defining a function of its name:
 | `log` | sees each row's record | nothing |
 
 As with pytest's fixtures, a function takes what it names as
-parameters, from `dataset`, `models`, `application`, `key`,
+parameters, from `target`, `dataset`, `models`, `application`, `key`,
 `documents`, `prepared`, `row`, `output` and `record`.
 
 ```python
@@ -217,5 +227,46 @@ def load(dataset):
         yield Row(str(number), {"prompt": question}, answer)
 ```
 
-`evaluate.py` runs in a container of the application's image with the
-same limits, and without its database. It has Python and `httpx`.
+`evaluate.py` can import what is beside it, `marigold.evals`, `httpx`
+and the rest of the [image](#the-image).
+
+## Data from a url
+
+A dataset with a `url` is fetched when its first row is needed, and
+checked against `sha256`. When the server does not answer, the same file
+from anywhere else will do: put it in the results folder as
+`data/<sha256>`.
+
+## The image
+
+`marigold-evals` has Python, `marigold.evals` and what the platform's API
+image is built on: `httpx`, `pydantic`, `pyyaml`, `pillow` and
+`psycopg2`. It has no PyTorch. It is given, read-only:
+
+| Path | Holds |
+|---|---|
+| `/application` | the application's `marigold.toml`, `models.yaml` and `evals/`, and none of its code |
+| `/added` | the files named by `--add-data`, with their folder, and `--add-models` |
+
+`/results` is the results folder, and the one place it can write, beside
+`/tmp`. The limits are those of `[resources.executor]` in
+marigold-host.toml.
+
+An `evaluate.py` that needs a library builds on it:
+
+```dockerfile
+FROM ghcr.io/bayinfosys/marigold-evals:latest
+RUN pip install --no-cache-dir rouge-score
+```
+
+```toml
+[evals]
+image = "my-evals"
+```
+
+As with `[execution].image`, a tag is used as written, and an image
+without one gets the platform's.
+
+From a clone, `make build/evals` builds it. The container is started with
+`MARIGOLD_API_BASE`, `MARIGOLD_APPLICATION_NAME` and
+`MARIGOLD_APPLICATION_DIGEST`, and its arguments are the options above.

@@ -74,7 +74,7 @@ EXAMPLE_SETTING = "value"
 | `[execution].name` | no | a different name for the instance's containers |
 | `[environment]` | no | variables passed to the containers unchanged |
 | `[aliases]` | no | the models the application takes as parameters, [below](#aliases) |
-| `[evals]` | no | what `application evaluate` calls; see [Evals](evals.md) |
+| `[evals]` | no | what `application evaluate` calls, and the image it runs in; see [Evals](evals.md) |
 
 Unknown sections and keys are errors, so a misspelt key fails when the
 file is read. Host settings (`[platform]`, `[storage]`, `[database]`,

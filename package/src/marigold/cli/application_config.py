@@ -9,7 +9,7 @@ An application config has five sections:
     [environment]  compose variables, received by a service whose
                    compose file names them
     [aliases]      the models the application takes as parameters, each
-                   with its initial value (marigold.cli.aliases)
+                   with its initial value (marigold.core.aliases)
     [evals]        for `application evaluate`: the operation that is
                    called, and where the output is in its answer
 
@@ -26,20 +26,18 @@ form. canonical_name() is for lookups, where a user typing
 
 import re
 
-from typing import Annotated
-
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StringConstraints,
     ValidationError,
     field_validator,
     model_validator,
 )
 
+from marigold.core.aliases import Alias, EvalsSection
 from marigold.core.instances import Endpoint
 
 from .databases import SCHEMES
@@ -111,10 +109,6 @@ def parse_requirement(text: str) -> tuple[str | None, Requirement]:
 
     check_name(requirement.name)
     return base, requirement
-
-
-# Also the name of a request field, so it is written as one.
-Alias = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class _Section(BaseModel):
@@ -206,20 +200,6 @@ class ExecutionSection(_Section):
     @classmethod
     def _name(cls, value):
         return None if value is None else check_name(value)
-
-
-class EvalsSection(_Section):
-    """What an evaluation calls, and the values it tries.
-
-    aliases    {alias: values to try}. One left out is tried with every
-               model of its type
-    operation  the operation of the application's API that takes a row
-    output     where the output is in the answer, such as "items.id"
-    """
-
-    aliases: dict[Alias, list[str]] = {}
-    operation: str | None = None
-    output: str | None = None
 
 
 class ApplicationConfig(_Section):

@@ -39,6 +39,7 @@ COMPOSE_FILES = {
     "webui": "docker-compose.webui.yaml",
     "databases": "docker-compose.databases.yaml",
     "executor": "docker-compose.executor.yaml",
+    "evals": "docker-compose.evals.yaml",
     "executor-database": "docker-compose.executor-database.yaml",
     "database-setup": "docker-compose.database-setup.yaml",
 }
@@ -47,6 +48,7 @@ PLATFORM_PROJECT = "marigold"
 
 
 DEFAULT_EXECUTION_IMAGE = "ghcr.io/bayinfosys/marigold-executor-python"
+DEFAULT_EVALS_IMAGE = "ghcr.io/bayinfosys/marigold-evals"
 
 
 def application_project(name: str) -> str:
@@ -126,7 +128,17 @@ def execution_command(config: dict) -> str | None:
 
 
 def execution_image(config: dict, tag: str) -> str:
-    """The executor image reference, tag included.
+    """The image an application runs in, tag included."""
+    return tagged_image(str(config.get("execution", {}).get("image", DEFAULT_EXECUTION_IMAGE)), tag)
+
+
+def evals_image(config: dict, tag: str) -> str:
+    """The image an application's evals run in, tag included."""
+    return tagged_image(str(config.get("evals", {}).get("image") or DEFAULT_EVALS_IMAGE), tag)
+
+
+def tagged_image(image: str, tag: str) -> str:
+    """An image reference with its tag.
 
     A reference carrying a tag or a digest is taken as written: an
     application pinning marigold-executor-node:1.4 means that version,
@@ -134,8 +146,6 @@ def execution_image(config: dict, tag: str) -> str:
     platform's tag, which keeps the default image in step with the rest
     of the platform without anyone declaring it.
     """
-    image = str(config.get("execution", {}).get("image", DEFAULT_EXECUTION_IMAGE))
-
     if "@" in image:
         return image
 

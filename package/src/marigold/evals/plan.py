@@ -3,30 +3,22 @@ combination.
 
 An application is a function of its models and its data. An evaluation
 fixes the data and tries every combination of the models, one case for
-each. marigold.evals carries the plan out, in the application's
-container.
+each. run.py carries the cases out.
 """
 
 import hashlib
 import itertools
 import json
-import os
-import platform
-import subprocess
+import sys
 import tomllib
 
 from pathlib import Path
 
-import httpx
-
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from marigold.cli import manifest
-from marigold.cli.aliases import Key, initial, matching, parse
-from marigold.cli.application_config import EvalsSection
-
-DATA_TOML = "data.toml"
-EVALS_FOLDER = "evals"
+from marigold.core.aliases import Key, EvalsSection, initial, matching, parse
+from marigold.core.catalogue import load_catalogue_from_yaml
+from marigold.evals.application import SetupError
 
 # Where an answer has the text that is compared, for a model called by
 # itself. For any other type a dataset or [evals] names it.
@@ -73,73 +65,86 @@ def read_datasets(path: Path) -> dict[str, tuple[Dataset, Path]]:
     try:
         entries = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
-        raise ValueError(f"cannot parse {path}: {e}") from None
+        raise SetupError(f"cannot parse {path}: {e}") from None
 
     datasets = {}
 
     for name, entry in entries.items():
         if not isinstance(entry, dict):
-            raise ValueError(f"{path}: '{name}' is outside a dataset. Each begins with its [name]")
+            raise SetupError(f"{path}: '{name}' is outside a dataset. Each begins with its [name]")
         try:
             datasets[name] = (Dataset.model_validate(entry), path.parent)
         except ValidationError as e:
             problems = "; ".join(
                 f"{'.'.join(str(p) for p in error['loc']) or 'entry'}: {error['msg']}" for error in e.errors()
             )
-            raise ValueError(f"{path} [{name}]: {problems}") from None
+            raise SetupError(f"{path} [{name}]: {problems}") from None
 
     return datasets
 
 
-def fetch(name: str, dataset: Dataset, folder: Path, store: Path) -> tuple[Path, str]:
-    """(where the data is, its sha256). A download is kept by its hash."""
-    if dataset.path:
-        found = (folder / dataset.path).resolve()
-        if not found.exists():
-            raise FileNotFoundError(f"dataset {name}: no {found}")
-        # A folder is known by its manifest, as an application is.
-        sha256 = (
-            manifest.text_digest(manifest.manifest_text(found)) if found.is_dir()
-            else manifest.file_sha256(found)
-        )
-        if dataset.sha256 and sha256 != dataset.sha256:
-            raise ValueError(f"dataset {name}: {found} has sha256 {sha256}, not {dataset.sha256}")
-        return found, sha256
+def all_datasets(own: Path, added: list[Path], only: list[str]) -> dict[str, tuple[Dataset, Path]]:
+    """The application's datasets and those added, which replace any of
+    the same name."""
+    datasets = read_datasets(own) if own.exists() else {}
 
-    if dataset.sha256 and (kept := store / dataset.sha256).exists():
-        return kept, dataset.sha256
+    for path in added:
+        extra = read_datasets(path)
+        for name in sorted(extra.keys() & datasets.keys()):
+            print(f"marigold: dataset {name} is taken from the added {path.name}", file=sys.stderr)
+        datasets.update(extra)
 
-    print(f"marigold: downloading {name} from {dataset.url}")
-    store.mkdir(parents=True, exist_ok=True)
-    part = store / f"{os.getpid()}.part"
+    if unknown := [name for name in only if name not in datasets]:
+        raise SetupError(f"no dataset {', '.join(unknown)}; there are: {', '.join(datasets) or 'none'}")
 
-    try:
-        with httpx.stream("GET", dataset.url, follow_redirects=True, timeout=60) as response:
-            response.raise_for_status()
-            with open(part, "wb") as f:
-                for chunk in response.iter_bytes():
-                    f.write(chunk)
+    return {name: datasets[name] for name in only or datasets}
 
-        sha256 = manifest.file_sha256(part)
 
-        if dataset.sha256 is None:
-            raise ValueError(
+def identify(name: str, dataset: Dataset, folder: Path) -> tuple[Path | None, str]:
+    """(where the data is, its sha256). A dataset with a url is known by
+    the sha256 it declares, and is not fetched for this."""
+    if dataset.url:
+        if not dataset.sha256:
+            raise SetupError(
                 f"dataset {name} has a url and no sha256, so a change in it would go unseen. "
-                f'What is there now has: sha256 = "{sha256}"'
+                "Download it once, and write what sha256sum says of it"
             )
-        if sha256 != dataset.sha256:
-            raise ValueError(f"dataset {name}: the download has sha256 {sha256}, not {dataset.sha256}")
+        return None, dataset.sha256
 
-        part.rename(store / sha256)
-    finally:
-        part.unlink(missing_ok=True)
+    path = folder / dataset.path
 
-    return store / sha256, sha256
+    if not path.exists():
+        raise SetupError(f"dataset {name}: no {dataset.path} beside the file that declares it")
+
+    sha256 = sha256_of(path)
+
+    if dataset.sha256 and sha256 != dataset.sha256:
+        raise SetupError(f"dataset {name}: {dataset.path} has sha256 {sha256}, not {dataset.sha256}")
+    return path, sha256
+
+
+def sha256_of(path: Path) -> str:
+    """Of a file's bytes; of a folder, of its files' names and hashes."""
+    if path.is_file():
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+
+    lines = [
+        f"{sha256_of(file)}  {file.relative_to(path).as_posix()}\n"
+        for file in sorted(path.rglob("*")) if file.is_file()
+    ]
+    return hashlib.sha256("".join(lines).encode()).hexdigest()
 
 
 # ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
+
+def declared_models(paths: list[Path]) -> list[Key]:
+    """(type, name) of each model in models.yaml files, in their order."""
+    items = load_catalogue_from_yaml([str(path) for path in paths])
+    return list(dict.fromkeys((item.type.value, item.name) for item in items))
+
 
 def candidates(
     declared: dict[str, str], listed: dict[str, list[str]], given: list[str],
@@ -158,7 +163,7 @@ def candidates(
         alias, separator, value = argument.partition("=")
 
         if not separator or alias not in declared:
-            raise ValueError(
+            raise SetupError(
                 f"--alias {argument}: write alias=model; the aliases are: {', '.join(declared) or 'none'}"
             )
         chosen.setdefault(alias, []).append(value)
@@ -171,7 +176,7 @@ def candidates(
         found = list(dict.fromkeys(key for v in values for key in matching(v, own, platform, type)))
 
         if other := [f"{name} ({t})" for t, name in found if t != type]:
-            raise ValueError(f"{alias} is a {type} model, and these are not: {', '.join(other)}")
+            raise SetupError(f"{alias} is a {type} model, and these are not: {', '.join(other)}")
         result[alias] = found
 
     return result
@@ -183,7 +188,7 @@ def only_models(own: list[Key]) -> dict[str, str]:
     types = sorted({type for type, _ in own})
 
     if len(types) != 1:
-        raise ValueError(
+        raise SetupError(
             f"the application has models of {len(types)} types ({', '.join(types) or 'none'}). "
             '[aliases] in marigold.toml says which to evaluate, such as model = "instruct"'
         )
@@ -200,45 +205,6 @@ def combinations(choice: dict[str, list[Key]]) -> list[dict[str, Key]]:
 # Identity
 # ---------------------------------------------------------------------------
 
-def _gpus() -> list[str]:
-    """Name, memory and driver of each GPU, as nvidia-smi gives them."""
-    try:
-        result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-            capture_output=True, text=True, timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return []
-    return result.stdout.strip().splitlines() if result.returncode == 0 else []
-
-
-def _first_value(path: str, key: str) -> str | None:
-    try:
-        for line in Path(path).read_text().splitlines():
-            name, _, value = line.partition(":")
-            if name.strip() == key:
-                return value.strip()
-    except OSError:
-        pass
-    return None
-
-
-def host_details(version: str, model_settings: dict) -> dict:
-    """What a result depends on here, and nothing that varies by itself.
-
-    The machine is the one the CLI runs on, which on a deployment with
-    workers elsewhere is not theirs.
-    """
-    return {
-        "gpus": _gpus(),
-        "cpu": _first_value("/proc/cpuinfo", "model name") or platform.machine(),
-        "cpus": os.cpu_count(),
-        "memory": _first_value("/proc/meminfo", "MemTotal"),
-        "marigold": version,
-        "models": model_settings,
-    }
-
-
 def case_key(host: dict, application: str, dataset: dict, models: dict) -> str:
     """The same key means that nothing has changed."""
     content = {"host": host, "application": application, "dataset": dataset, "models": models}
@@ -251,13 +217,13 @@ def make_cases(
 ) -> list[dict]:
     """A case for each dataset with each combination of models.
 
-    datasets is {name: (Dataset, sha256, path in the container)}, and
+    datasets is {name: (Dataset, path or None, sha256)}, and
     platform the catalogue's entry for each model, whose settings are the
     ones it runs with.
     """
     cases = []
 
-    for name, (dataset, sha256, path) in datasets.items():
+    for name, (dataset, path, sha256) in datasets.items():
         operation = dataset.operation or section.operation
         output = dataset.output or section.output
 
@@ -279,7 +245,7 @@ def make_cases(
 
             cases.append({
                 "key": case_key(host, digest, {**entry, "operation": operation, "output": part}, details),
-                "dataset": {**entry, "path": path, "licence": dataset.licence, "url": dataset.url},
+                "dataset": {**entry, "path": path and str(path), "licence": dataset.licence, "url": dataset.url},
                 "models": {alias: name for alias, (_, name) in variation.items()},
                 "types": types,
                 "operation": operation,

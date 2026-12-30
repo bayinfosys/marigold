@@ -13,7 +13,6 @@ CACHE_SUBDIRS = {
     "tmp":          "data/tmp",
     "outputs":      "data/outputs",
     "applications": "data/applications",
-    "datasets":     "data/datasets",
 }
 
 # Mounted by platform services that write as their own users. Created
@@ -47,7 +46,6 @@ def cache_paths(cache_dir: Path) -> dict[str, Path]:
     applications -- installed applications: the index, the archives they
                     were installed from, the extracted trees and each
                     application's own outputs and evals
-    datasets     -- downloaded data for evals, by sha256
     """
     return {name: cache_dir / rel for name, rel in CACHE_SUBDIRS.items()}
 

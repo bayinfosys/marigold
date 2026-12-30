@@ -11,12 +11,39 @@ the API addresses a model. The same rules hold wherever a value is given:
 in marigold.toml, in the application's evals, and on the command line.
 """
 
+from typing import Annotated
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
 from marigold.core.enums import ModelType
 
 TYPES = frozenset(type.value for type in ModelType)
 
 # A model as the catalogue knows it: (type, name).
 Key = tuple[str, str]
+
+# Also the name of a request field, so it is written as one.
+Alias = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+
+
+class EvalsSection(BaseModel):
+    """[evals] in marigold.toml: what an evaluation calls, the values it
+    tries, and the image it runs in.
+
+    aliases    {alias: values to try}. One left out is tried with every
+               model of its type
+    operation  the operation of the application's API that takes a row
+    output     where the output is in the answer, such as "items.id"
+    image      an image to run in place of marigold-evals. It is given the
+               same files, environment and arguments
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    aliases: dict[Alias, list[str]] = {}
+    operation: str | None = None
+    output: str | None = None
+    image: str | None = None
 
 
 def parse(value: str) -> tuple[str | None, str | None]:
