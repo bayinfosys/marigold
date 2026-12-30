@@ -88,6 +88,28 @@ class WorkerEnvironment(DBItem, BaseModel):
     device_names:        list[str] = Field(default_factory=list)
     device_memory_bytes: list[int] = Field(default_factory=list)
 
+    cpu:          str = ""
+    cpu_count:    int = 0
+    memory_bytes: int = 0
+
+
+class WorkerStatus(DBItem, BaseModel):
+    """A worker saying that it is running, and which model it holds.
+
+    Written on an interval and when the model changes, append-only. All
+    workers share one partition, so the newest rows name every worker
+    that is running. What a worker is stays in its WorkerEnvironment,
+    found by worker_id and started_at, which keeps these rows small.
+    """
+
+    pk_pattern: ClassVar[str] = "WORKERSTATUS"
+    sk_pattern: ClassVar[str] = "SEEN#{seen_at}#{worker_id}"
+
+    worker_id:  str
+    started_at: str = Field(..., description="of this run of the worker, as in its WorkerEnvironment")
+    seen_at:    str = Field(..., description="ISO-8601 UTC, sortable")
+    model:      Optional[dict] = Field(None, description="the model held, and how it was loaded")
+
 
 class WorkerEvent(DBItem, BaseModel):
     """One lifecycle event for one model: a request, a load, the worker.

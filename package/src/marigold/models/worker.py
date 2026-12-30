@@ -34,7 +34,7 @@ import os
 import socket
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Any, Iterator
 
 import torch
@@ -57,6 +57,7 @@ from marigold.core.schedule_models import EventType, LifecycleEvent, MarigoldMes
 from marigold.core.usage import write_usage
 from marigold.core.usage_models import UsageItem
 from marigold.models.power_sampler import PowerSampler, check_model_vram, get_vram_state
+from marigold.models.status import StatusReporter
 
 logger = logging.getLogger(__name__)
 
@@ -543,6 +544,8 @@ class ModelScheduler:
         worker_id:            Overrides MARIGOLD_WORKER_ID and hostname.
         host_settings:        The host's [models], resolved against each
                               entry at its load.
+        reporter:             Told which model is held. None reports
+                              nothing.
     """
 
     def __init__(
@@ -558,6 +561,7 @@ class ModelScheduler:
         sweep_interval: int = 10,
         worker_id: str = None,
         host_settings: HostModelSettings = None,
+        reporter: StatusReporter | None = None,
     ):
         self.catalogue_backend = catalogue_backend
         self.catalogue_table = catalogue_table
@@ -569,6 +573,7 @@ class ModelScheduler:
         self.idle_timeout = idle_timeout
         self.sweep_interval = sweep_interval
         self.host_settings = host_settings or HostModelSettings()
+        self.reporter = reporter
 
         self.hostname = socket.gethostname()
         self.worker_id = (
@@ -736,7 +741,10 @@ class ModelScheduler:
                 publisher = self._publisher_for(entry)
 
                 try:
-                    with resident_model(entry, publisher, self.host_settings) as (model, load):
+                    with (
+                        resident_model(entry, publisher, self.host_settings) as (model, load),
+                        self.reporter.holding(entry, load) if self.reporter else nullcontext(),
+                    ):
                         QueueRunner(
                             model=model,
                             entry=entry,

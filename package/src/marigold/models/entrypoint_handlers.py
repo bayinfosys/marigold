@@ -56,6 +56,7 @@ def local_handler():
     from marigold.core.model_settings import load_host_settings
     from marigold.core.results_cache import ResultsCache
     from marigold.models.environment import collect_environment
+    from marigold.models.status import StatusReporter
 
     load_all_model_handlers()
 
@@ -96,6 +97,11 @@ def local_handler():
         environment.cuda_available, environment.device_names,
     )
 
+    reporter = StatusReporter(
+        PostgresBackend(get_database_connection()), workers_table, environment
+    )
+    reporter.start()
+
     scheduler = ModelScheduler(
         catalogue_backend=db_backend,
         catalogue_table=models_table,
@@ -107,6 +113,7 @@ def local_handler():
         idle_timeout=int(os.getenv("MARIGOLD_QUEUE_IDLE_TIMEOUT", "0")),
         worker_id=environment.worker_id,
         host_settings=host_settings,
+        reporter=reporter,
     )
 
     scheduler.run()

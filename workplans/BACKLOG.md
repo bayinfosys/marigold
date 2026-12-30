@@ -42,24 +42,10 @@ router can ask marigold to choose.
 - a request may carry an instruction and a JSON schema; the response is
   checked against the schema
 
-## Status resource
+## API healthcheck
 
-`GET /status` and read-only resources beneath it report the
-platform's state: the host's hardware, the workers and the models
-they hold. Records written by applications take the host and model
-details from here.
-
-- `GET /status`: marigold version, image tag, start time, database
-  reachable; the api container's healthcheck calls it
-- `GET /status/system`: GPUs (name, memory, driver), CUDA version,
-  CPU, memory and compose files, collected by the worker, which sees
-  the devices
-- `GET /status/workers`: each worker's devices, the model it holds,
-  that model's load settings, the dtype as loaded and the device map;
-  a 4-bit load reports 4-bit
-- `marigold platform status` prints `GET /status` beside the
-  containers
-- docs/api.md describes the resource
+The api container's healthcheck calls `GET /status`, so `platform start`
+returns when the API answers.
 
 ## Request timings
 
@@ -103,7 +89,7 @@ collector when one is configured.
   account's API key
 - grasmere-chat's evals submit runs
 
-Depends: status-resource, request-timings
+Depends: request-timings
 
 ## Model load failures
 

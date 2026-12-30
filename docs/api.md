@@ -143,6 +143,21 @@ happened to it and what it costs to run:
 
 The example shows a subset of the entry's fields.
 
+## Status
+
+| Route | Returns |
+|---|---|
+| `GET /status` | the version, when the API started, and whether it reaches its database; 503 when it does not |
+| `GET /status/system` | the version, the host's `[models]` settings, and the hardware, drivers and library versions of the workers that are running |
+| `GET /status/workers` | each worker that is running, and the model it holds: its settings, dtype, and bytes on each device |
+
+`/status/system` changes only when something that a result depends on
+does, so a record of a result can carry it. A restart leaves it as it
+was, and two workers of one kind are listed once.
+
+A worker reports once a minute, and counts as running for three minutes
+after its last report.
+
 ## Applications
 
 `GET /apps` lists the applications installed on this host, by name:

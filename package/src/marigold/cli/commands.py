@@ -313,12 +313,35 @@ def cmd_platform_status(args):
     # TODO: after printing ps, compare running image tags against the
     # resolved tag and print a line per service that differs
     returncode = run_project_compose(PLATFORM_PROJECT, ["ps", "-a"])
+    _print_status(load_host_config().api_url())
 
     for project in application_projects():
         print(f"\n{project}", file=sys.stderr)
         returncode |= run_project_compose(project, ["ps", "-a"])
 
     sys.exit(returncode)
+
+
+def _print_status(base: str):
+    """What the platform says of itself, below its containers. Nothing
+    when it does not answer, which the containers explain."""
+    try:
+        status, workers = _api_get(base, "/status"), _api_get(base, "/status/workers")
+    except httpx.HTTPError:
+        print(f"\nthe platform does not answer at {base}")
+        return
+
+    print(f"\nmarigold {status['version']}, since {status['started_at']}")
+
+    for worker in workers:
+        details = worker["environment"] or {}
+        devices = ", ".join(details.get("device_names", [])) or details.get("cpu") or "unknown hardware"
+        model = worker["model"]
+        held = f"holds {model['type']}/{model['name']}" if model else "holds no model"
+        print(f"  worker {worker['worker_id']}: {devices}; {held}")
+
+    if not workers:
+        print("  no worker has reported in the last few minutes")
 
 
 def cmd_platform_logs(args):

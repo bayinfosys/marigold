@@ -1,6 +1,7 @@
 """capture information about the worker environment"""
 
 import os
+import platform
 import socket
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
@@ -13,6 +14,19 @@ def _version(package: str) -> str:
         return version(package)
     except PackageNotFoundError:
         return ""
+
+
+def _proc_value(path: str, key: str) -> str:
+    """The first value of a key in a /proc file of "key : value" lines."""
+    try:
+        with open(path) as f:
+            for line in f:
+                name, _, value = line.partition(":")
+                if name.strip() == key:
+                    return value.strip()
+    except OSError:
+        pass
+    return ""
 
 
 def collect_environment() -> WorkerEnvironment:
@@ -66,6 +80,9 @@ def collect_environment() -> WorkerEnvironment:
         device_count=len(device_names),
         device_names=device_names,
         device_memory_bytes=device_memory,
+        cpu=_proc_value("/proc/cpuinfo", "model name") or platform.machine(),
+        cpu_count=os.cpu_count() or 0,
+        memory_bytes=int((_proc_value("/proc/meminfo", "MemTotal") or "0").split()[0]) * 1024,
     )
 
 

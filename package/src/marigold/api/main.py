@@ -13,6 +13,7 @@ Environment variables
     MARIGOLD_MODEL_CATALOGUE_TABLE  catalogue table name
     MARIGOLD_USAGE_TABLE            usage table name (default: usage)
     MARIGOLD_EVENTS_TABLE           lifecycle events table (default: events)
+    MARIGOLD_WORKERS_TABLE          workers table (default: workers)
     MARIGOLD_MODEL_SETTINGS         the host's [models] as JSON (default: empty)
     MARIGOLD_APPLICATIONS_TABLE     application catalogue (default: applications)
     LIFECYCLE_TOPIC                 notification topic name (default: lifecycle)
@@ -21,6 +22,7 @@ Environment variables
 import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -71,6 +73,8 @@ def _build_backends(app: FastAPI) -> None:
     PostgresBackend.create_table(conn, events_table)
     applications_table = os.getenv("MARIGOLD_APPLICATIONS_TABLE", "applications")
     PostgresBackend.create_table(conn, applications_table)
+    workers_table = os.getenv("MARIGOLD_WORKERS_TABLE", "workers")
+    PostgresBackend.create_table(conn, workers_table)
 
     app.state.queue_backend = PostgresQueueBackend(conn)
     app.state.notification_backend = LocalNotificationBackend(table_backend, events_table)
@@ -78,6 +82,8 @@ def _build_backends(app: FastAPI) -> None:
     app.state.applications_table = applications_table
     app.state.host_settings = load_host_settings()
     app.state.connection = conn
+    app.state.workers_table = workers_table
+    app.state.started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     app.state.usage_table = usage_table
     app.state.results_cache = ResultsCache(table_backend, results_table)
     app.state.table_backend = table_backend
