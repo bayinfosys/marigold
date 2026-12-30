@@ -245,7 +245,10 @@ def make_cases(
 
             cases.append({
                 "key": case_key(host, digest, {**entry, "operation": operation, "output": part}, details),
-                "dataset": {**entry, "path": path and str(path), "licence": dataset.licence, "url": dataset.url},
+                "dataset": {
+                    **entry, "path": path and str(path), "url": dataset.url,
+                    "licence": dataset.licence, "description": dataset.description, "notes": dataset.notes,
+                },
                 "models": {alias: name for alias, (_, name) in variation.items()},
                 "types": types,
                 "operation": operation,

@@ -191,10 +191,12 @@ def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
         try:
             file = Path(run_step(own_steps["fetch"], {**values, "target": target}))
         except SetupError as e:
-            raise SetupError(
-                f"{dataset['name']}: {e}\nThe same file from anywhere else will do. Put it in the "
-                f"results folder as {kept.name}/{dataset['sha256']}"
-            ) from None
+            about = [f"{key}: {dataset[key]}" for key in ("description", "notes") if dataset.get(key)]
+            raise SetupError("\n".join([
+                f"{dataset['name']}: {e}", *about,
+                "The same file from anywhere else will do. Put it in the "
+                f"results folder as {kept.name}/{dataset['sha256']}",
+            ])) from None
 
     if (found := sha256_of(file)) != dataset["sha256"]:
         if file == target and not placed:

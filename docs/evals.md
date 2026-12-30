@@ -97,7 +97,8 @@ score = ["contains"]
 | `path` | a file or folder, relative to this file |
 | `url` | an `https://` address, in place of `path`. The file is fetched once, and kept |
 | `sha256` | of the file, as `sha256sum` gives it. Needed with `url` |
-| `licence`, `description`, `notes` | for people |
+| `licence`, `description` | for people |
+| `notes` | for people: who made the data, and where its home is, so that it can be found when `url` stops working |
 | `score` | the scores, the most important first |
 | `expected` | csv: the column with the answer |
 | `fields` | csv: which column fills which field, as `{ prompt = "Question" }`. Without it, columns have the names of the fields |
@@ -243,8 +244,12 @@ marigold application start fetch
 
 The file is asked for when its first row is needed, checked against
 `sha256`, and kept in the results folder as `data/<sha256>`. Later
-evaluations use the kept file, and do not need `fetch`. A file from
-anywhere else may be put there by hand, under the same name.
+evaluations use the kept file, and do not need `fetch`.
+
+A dataset has one `url`. When it stops working, the message has the
+dataset's `description` and `notes`. The same file from anywhere else may
+be put in that folder by hand, under the same name. A copy that was
+packed again has another sha256, and is given with `--add-data`.
 
 ## The image
 
