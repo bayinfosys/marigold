@@ -11,14 +11,17 @@ marigold-applications network, declared in docker-compose.core.yaml and
 joined as external by the executor.
 
 platform_env needs no application, which is what lets the platform
-start, stop and be inspected on its own. compose_env adds the
-application's variables on top of it.
+start, stop and be inspected on its own. compose_env adds what the
+platform says of the application on top of it. The application's own
+[environment] goes to its container, by run_application_compose.
 """
 
 import json
 import os
+import re
 import shlex
 import subprocess
+import tempfile
 
 import yaml
 
@@ -197,6 +200,7 @@ def platform_env(config: dict) -> dict:
 
     env = dict(os.environ)
     env.update(host.compose_env(tag))
+    env.update(webui_variables(config))
 
     # MARIGOLD_MODELS_DIR, MARIGOLD_TMP_DIR, MARIGOLD_OUTPUTS_DIR,
     # MARIGOLD_APPLICATIONS_DIR: one per entry in paths.CACHE_SUBDIRS.
@@ -209,6 +213,30 @@ def platform_env(config: dict) -> dict:
     env["MARIGOLD_USER"] = f"{os.getuid()}:{os.getgid()}"
 
     return env
+
+
+def webui_variables(config: dict) -> dict[str, str]:
+    """What an application that adds Open WebUI sets for it: those of its
+    variables that the compose file names, such as RAG_EMBEDDING_MODEL.
+
+    No other variable of an application's enters this environment. It is
+    the one docker runs with on the host, where PATH chooses the program.
+    """
+    if "webui" not in setting(config, "application", "compose_files", []):
+        return {}
+
+    text = (files("marigold.compose") / COMPOSE_FILES["webui"]).read_text(encoding="utf-8")
+    named = set(re.findall(r"\$\{(\w+)", text))
+
+    return {key: value for key, value in application_variables(config).items() if key in named}
+
+
+def application_variables(config: dict) -> dict[str, str]:
+    """An application's [environment] as text, true and false as TOML has them."""
+    return {
+        key: str(value).lower() if isinstance(value, bool) else str(value)
+        for key, value in config.get("application_environment", {}).items()
+    }
 
 
 def compose_env(application_dir: Path, config: dict) -> dict:
@@ -241,20 +269,28 @@ def run_compose(
     env: dict | None = None,
     project: str = PLATFORM_PROJECT,
     compose_file_names: list[str] | None = None,
+    overlay: dict | None = None,
 ) -> int:
     """Run one docker compose command.
 
     project and compose_file_names default to the platform. Application
     calls pass both, since an application is a different set of
-    containers described by a different file.
+    containers described by a different file. overlay is one more
+    compose file, made for this command.
     """
     if env is None:
         env = compose_env(application_dir, config) if application_dir else platform_env(config)
 
     names = compose_file_names or platform_compose_files(config)
-    cmd = compose_base_cmd(project, names, project_directory=application_dir) + extra_args
+    cmd = compose_base_cmd(project, names, project_directory=application_dir)
 
-    return subprocess.run(cmd, env=env).returncode
+    if not overlay:
+        return subprocess.run(cmd + extra_args, env=env).returncode
+
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "docker-compose.overlay.json"
+        file.write_text(json.dumps(overlay), encoding="utf-8")
+        return subprocess.run([*cmd, "-f", str(file), *extra_args], env=env).returncode
 
 
 def run_application_compose(
@@ -263,14 +299,22 @@ def run_application_compose(
     extra_args: list[str],
     env: dict | None = None,
 ) -> int:
-    """Run one docker compose command against this application's containers."""
+    """Run one docker compose command against this application's containers.
+
+    Its [environment] is written into an overlay, since a compose file
+    has to name each variable that a container receives.
+    """
     name = application_name(application_dir, config)
+
+    # Compose would read a $ as a variable of its own.
+    variables = {key: value.replace("$", "$$") for key, value in application_variables(config).items()}
 
     return run_compose(
         application_dir, config, extra_args,
         env=env,
         project=application_project(name),
         compose_file_names=application_compose_files(config),
+        overlay={"services": {"executor": {"environment": variables}}} if variables else None,
     )
 
 

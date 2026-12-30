@@ -25,7 +25,7 @@ account unchanged.
 | a machine-learning container: CLIP, captions, faces, OCR | the models of a type, at `/models/{type}/{name}`; [Model types](model-types.md) lists the types |
 | models downloaded at start-up | `models.yaml`, downloaded by `marigold cache populate` |
 | a GPU reserved by the application | nothing: the platform's workers own the GPUs |
-| its own Postgres | `database = true`, which gives it a database and `DATABASE_URL`; see [Building](building.md#database) |
+| its own Postgres | `database = true`, which gives it a database and its address in `MARIGOLD_APPLICATION_DATABASE_URL`; see [Building](building.md#database) |
 | a database in a file, such as SQLite | the same file, kept in `/outputs` |
 
 ## Steps

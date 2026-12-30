@@ -6,8 +6,8 @@ An application config has five sections:
                    marigold_version, models_yaml, compose_files, requires, database,
                    and the endpoint its code serves
     [execution]    the application's containers: name, image, command
-    [environment]  compose variables, received by a service whose
-                   compose file names them
+    [environment]  variables for the application's own container, and for
+                   Open WebUI when the application adds it
     [aliases]      the models the application takes as parameters, each
                    with its initial value (marigold.core.aliases)
     [evals]        for `application evaluate`: the operation that is
@@ -41,7 +41,7 @@ from marigold.core.aliases import Alias, EvalsSection
 from marigold.core.instances import Endpoint
 
 from .databases import SCHEMES
-from .host_config import APP_DATABASE_ENV, check_environment
+from .host_config import APP_DATABASE_ENV
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _SEPARATORS = re.compile(r"[-_.]+")
@@ -227,5 +227,7 @@ def validate_application_config(data: dict, source) -> ApplicationConfig:
         ]
         raise ValueError(f"{source}:\n  " + "\n  ".join(lines)) from None
 
-    check_environment(config.environment, source)
+    if taken := sorted(key for key in config.environment if key.startswith("MARIGOLD_")):
+        raise ValueError(f"{source}: [environment] cannot set {', '.join(taken)}: MARIGOLD_ names are the platform's")
+
     return config

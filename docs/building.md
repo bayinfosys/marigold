@@ -72,7 +72,7 @@ EXAMPLE_SETTING = "value"
 | `[execution].command` | no | the command the instance runs, as a list; default the image's |
 | `[execution].image` | no | the container image the instance runs in |
 | `[execution].name` | no | a different name for the instance's containers |
-| `[environment]` | no | variables passed to the containers unchanged |
+| `[environment]` | no | variables for the application's own container, unchanged. A name that starts with `MARIGOLD_` is refused, since the platform sets those |
 | `[aliases]` | no | the models the application takes as parameters, [below](#aliases) |
 | `[evals]` | no | what `application evaluate` calls, and the image it runs in; see [Evals](evals.md) |
 
@@ -84,7 +84,9 @@ file is read. Host settings (`[platform]`, `[storage]`, `[database]`,
 
 `[application].compose_files` adds services to the platform's own list.
 An application that brings open-webui lists `webui`, and starting it
-adds that service to the shared platform. Whether the host runs a GPU
+adds that service to the shared platform. For that application,
+`[environment]` also sets the variables that the service's compose file
+names, such as `RAG_EMBEDDING_MODEL`. Whether the host runs a GPU
 worker is the host's decision, made in `marigold-host.toml`.
 
 `[execution].image` may carry a tag or a digest, and is then used as
@@ -235,8 +237,8 @@ name = "my-app"
 database = true
 ```
 
-The application receives `DATABASE_URL`, the address of a Postgres 17
-database of its own, with the [pgvector](https://github.com/pgvector/pgvector)
+The application receives `MARIGOLD_APPLICATION_DATABASE_URL`, the address
+of a Postgres 17 database of its own, with the [pgvector](https://github.com/pgvector/pgvector)
 extension enabled:
 
 - the database is named after the application, and every instance of the
@@ -249,7 +251,7 @@ extension enabled:
 
 Whoever starts the application may point it at another database, with
 [`MARIGOLD_APP_DATABASE`](configuration.md#application-databases). The
-code reads `DATABASE_URL` either way. A connection string in
+code reads `MARIGOLD_APPLICATION_DATABASE_URL` either way. A connection string in
 `marigold.toml` is refused, since that file is published with the
 application.
 
@@ -378,8 +380,8 @@ A setting applies to the model that declares it and to no other.
 | `MARIGOLD_APPLICATION_NAME` | the application name |
 | `MARIGOLD_APPLICATION_ID` | the instance identity; equal to the name for a single instance |
 | `LOG_LEVEL` | from the host, default `INFO` |
-| `DATABASE_URL` | the application's own database, with `database = true` |
-| anything in `[environment]` | as declared |
+| `MARIGOLD_APPLICATION_DATABASE_URL` | the application's own database, with `database = true` |
+| anything in `[environment]` | as declared; `LOG_LEVEL` too, in place of the host's |
 
 **Network**: the `marigold-applications` network. The API is reachable;
 the platform's Postgres, the worker and the cache container are not.

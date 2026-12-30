@@ -7,8 +7,9 @@ Two files, each with its own validated model:
 
 The host sections are [platform], [storage], [database], [registry],
 [network], [resources] and [models]. An application config that sets
-one is rejected. Both files may set [environment]; the application's values
-win per key.
+one is rejected. Both files may set [environment], for different
+containers: the host's is for the platform's, and an application's for
+its own.
 
 Every other module reads configuration through these models, or through
 the merged dictionary load_config() returns, which holds both models
@@ -89,27 +90,22 @@ def host_dict(host: HostConfig) -> dict:
 
 
 def merge_config(host: dict, application: dict) -> dict:
-    """Shallow-merge each top-level section; application values win per key.
+    """Both files' sections in one dictionary.
 
-    The sections only overlap in [environment], since an application may
-    not set host sections.
+    They share the name [environment] alone, since an application may not
+    set host sections. "environment" is the host's, and
+    "application_environment" the application's. They stay apart because
+    the host's become variables of the docker compose process, where one
+    such as PATH or DOCKER_HOST acts on the host.
     """
-    merged: dict = {}
-
-    for section in set(host) | set(application):
-        host_section = host.get(section, {})
-        app_section = application.get(section, {})
-
-        if isinstance(host_section, dict) and isinstance(app_section, dict):
-            merged[section] = {**host_section, **app_section}
-        else:
-            merged[section] = app_section if section in application else host_section
-
-    return merged
+    return {
+        **application, **host,
+        "application_environment": application.get("environment", {}),
+    }
 
 
 def host_from_config(config: dict) -> HostConfig:
-    """The HostConfig inside a merged config, with the merged [environment]."""
+    """The HostConfig inside a merged config."""
     data = {section: config[section] for section in HOST_SECTIONS if section in config}
     data["environment"] = config.get("environment", {})
     return HostConfig.model_validate(data)

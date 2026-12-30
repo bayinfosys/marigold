@@ -14,7 +14,8 @@ Marigold reads two files:
 | `marigold.toml` | in each application | what the application is and runs; see [Building](building.md) |
 
 An application config that sets a host section is rejected. Both files
-may set `[environment]`; the application's values win per key.
+may set `[environment]`: the host's is for the platform's containers, and
+an application's for its own container.
 
 Every setting goes through these two files. The CLI validates
 `marigold-host.toml` against one model (`cli/host_config.py`) and hands
@@ -190,7 +191,7 @@ Open WebUI, when an application adds it.
 
 ### `[environment]`
 
-Compose variables. A service receives one where its compose file names it. An application's [environment] wins per key. Neither file may set a variable the platform sets from another section.
+Compose variables. A platform service receives one where its compose file names it, and an application's own container receives none. May not set a variable the platform sets from another section.
 
 Default: none.
 
@@ -252,7 +253,7 @@ host settings, and each model loads with its application's settings.
 
 Two settings decide which database an application gets:
 
-| `database` in marigold.toml | `MARIGOLD_APP_DATABASE` in the shell | The application's `DATABASE_URL` |
+| `database` in marigold.toml | `MARIGOLD_APP_DATABASE` in the shell | The application's `MARIGOLD_APPLICATION_DATABASE_URL` |
 |---|---|---|
 | `true` | unset | a database of its own on this host, created when missing |
 | `true` | a connection string | that connection string, as written |
@@ -286,6 +287,21 @@ from the shell environment to the containers that need them:
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | `outputs = "s3"` |
 | `AZURE_STORAGE_ACCOUNT` | `outputs = "azure"`, with a managed identity |
 | `AZURE_STORAGE_CONNECTION_STRING` | `outputs = "azure"`, with a connection string |
+
+## A proxy for the internet
+
+On a network that reaches the internet through a proxy, tell Docker, in
+`~/.docker/config.json`:
+
+```json
+{"proxies": {"default": {
+  "httpsProxy": "http://proxy.example.org:3128",
+  "noProxy": "api,postgres,localhost,127.0.0.1"
+}}}
+```
+
+Docker gives it to every container that is created afterwards, those of
+applications included.
 
 ## Output storage
 

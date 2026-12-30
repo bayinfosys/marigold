@@ -3,9 +3,11 @@
 An application with `database = true` has a database and a role of its
 own name on the `databases` server (docker-compose.databases.yaml),
 unless the shell that starts it sets MARIGOLD_APP_DATABASE to a database
-elsewhere. Either way its code sees one variable, DATABASE_URL. The CLI
-works out the passwords and hands them to the containers; the
-database-setup container creates the role and the database.
+elsewhere. Either way its code sees one variable,
+MARIGOLD_APPLICATION_DATABASE_URL. The platform's own database is
+MARIGOLD_DATABASE_URL, which no application is given. The CLI works out
+the passwords and hands them to the containers; the database-setup
+container creates the role and the database.
 
 Passwords come from one key, made on first use and kept in the cache
 beside the server's data. Each is the key's HMAC of who it is for, so

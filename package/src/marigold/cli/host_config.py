@@ -277,7 +277,7 @@ class HostConfig(_Section):
     models: HostModelSettings = Field(default_factory=HostModelSettings)
     environment: dict[str, str | int | float | bool] = Field(
         default={},
-        description="Compose variables. A service receives one where its compose file names it. An application's [environment] wins per key. Neither file may set a variable the platform sets from another section.",
+        description="Compose variables. A platform service receives one where its compose file names it, and an application's own container receives none. May not set a variable the platform sets from another section.",
     )
 
     @field_validator("registry")
@@ -377,9 +377,8 @@ def host_config_path() -> Path | None:
 def reserved_variables() -> frozenset[str]:
     """The variables compose_env() sets from sections other than [environment].
 
-    [environment] may not set them. An application's [environment] wins
-    over the host's, so a reserved name would let an application replace
-    a platform setting such as MARIGOLD_MODEL_SETTINGS. AWS_DEFAULT_REGION
+    [environment] may not set them, so that each has one place where it is
+    set. AWS_DEFAULT_REGION
     is reserved although compose_env() sets it only when [storage] region
     is set. APP_DATABASE_ENV is read from the shell alone, so a value in
     a config file would have no effect.

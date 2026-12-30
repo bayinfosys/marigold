@@ -180,13 +180,14 @@ def cmd_config_show(args):
         exists = "ok" if cache_path.exists() else "missing"
         print(f"  {name:<13}: {cache_path}  ({exists})")
 
-    environment = {**host.environment, **application.get("environment", {})}
-
-    if environment:
-        print("\nenvironment passthrough")
-        for key, value in sorted(environment.items()):
-            source = "application" if key in application.get("environment", {}) else "host"
-            print(f"  {key} = {value}  [{source}]")
+    for title, environment in (
+        ("environment, for the platform's containers", host.environment),
+        ("environment, for the application's container", application.get("environment", {})),
+    ):
+        if environment:
+            print(f"\n{title}")
+            for key, value in sorted(environment.items()):
+                print(f"  {key} = {value}")
 
     sys.exit(0)
 
