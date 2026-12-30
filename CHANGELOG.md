@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.2 (2026-12-30)
+
+### Added
+
+- Report what the platform is running on (status resource, 2026-12-30-status-resource/0000)
+- Evals in a container of their own (evals container, 2026-12-30-evals-container/0000)
+
 ## v0.9.1 (2026-12-30)
 
 ### Added
