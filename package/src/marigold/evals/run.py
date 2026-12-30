@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 from marigold.evals.application import Application, SetupError
-from marigold.evals.fetch import download
+from marigold.evals.fetch import ask
 from marigold.evals.loaders import LOADERS
 from marigold.evals.plan import sha256_of
 from marigold.evals.records import Document, Row
@@ -56,8 +56,8 @@ VALUES = {
 # The steps
 # ---------------------------------------------------------------------------
 
-def fetch(dataset, target):
-    download(dataset["url"], target)
+def fetch(dataset, target, application):
+    ask(application.client, dataset["url"], dataset["sha256"], target)
     return target
 
 

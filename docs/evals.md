@@ -190,7 +190,7 @@ them by defining a function of its name:
 
 | Step | Does | By default |
 |---|---|---|
-| `fetch` | puts a dataset's file at `target` and returns the path | downloads its `url` |
+| `fetch` | puts a dataset's file at `target` and returns the path | asks the `fetch` application for its `url` |
 | `load` | yields the dataset's `Row`s and `Document`s | reads `format` |
 | `prepare` | gives the application the documents | refuses a dataset that has any |
 | `submit` | sends one row to the application and returns the answer | calls `operation` with the row's fields and the models |
@@ -232,10 +232,19 @@ and the rest of the [image](#the-image).
 
 ## Data from a url
 
-A dataset with a `url` is fetched when its first row is needed, and
-checked against `sha256`. When the server does not answer, the same file
-from anywhere else will do: put it in the results folder as
-`data/<sha256>`.
+Marigold downloads no data itself. A dataset with a `url` is fetched by
+the [`fetch`](https://stdlib.marigold.run/) application, which has to be
+running:
+
+```sh
+marigold application install fetch
+marigold application start fetch
+```
+
+The file is asked for when its first row is needed, checked against
+`sha256`, and kept in the results folder as `data/<sha256>`. Later
+evaluations use the kept file, and do not need `fetch`. A file from
+anywhere else may be put there by hand, under the same name.
 
 ## The image
 
