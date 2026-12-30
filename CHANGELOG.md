@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.9.1 (2026-12-30)
+
+### Added
+
+- An address that only reads (read-only MCP, 2026-12-29-read-only-mcp/0000)
+- A page at the application's address (application page, 2026-12-29-application-page/0000)
+- Run an evaluation (application evals, 2026-12-30-application-evals/0000)
+- The evaluate command (application evals, 2026-12-30-application-evals/0001)
+
+### Changed
+
+- Building starts from the template (application docs, 2026-12-29-application-docs/0000)
+
 ## v0.9.0 (2026-12-29)
 
 ### Breaking
