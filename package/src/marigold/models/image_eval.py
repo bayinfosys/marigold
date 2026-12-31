@@ -1,9 +1,7 @@
-"""Image evaluation models.
+"""Image classification scores.
 
-Scores a single image against model-specific metrics. Labels and their
-meanings depend on the checkpoint -- an NSFW detector returns
-safe/unsafe probabilities, an aesthetic predictor returns quality scores.
-Labels are taken from the model's own config.id2label mapping.
+Labels are defined by the model's config.id2label, for example safe and
+unsafe probabilities, or an aesthetic score.
 
 Compatible models:
     Falconsai/nsfw_image_detection
@@ -28,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_image_eval(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Image classification models for image scoring."""
+    """Load an image classification model."""
     from transformers import AutoImageProcessor as T
     from transformers import AutoModelForImageClassification as M
     return standard_loader(T, M, modelname, cache_dir=cache_dir, **kwargs)

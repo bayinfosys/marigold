@@ -1,40 +1,36 @@
-"""marigold-host.toml as a validated object.
+"""marigold-host.toml schema.
 
-The host config holds everything about how one machine runs the
-platform. It is the only source of host settings: the CLI reads the
-file through HostConfig, and compose files see the result only as the
-environment HostConfig.compose_env() builds. docs/configuration.md is
-generated from the field descriptions here.
+The only source of host settings. The CLI reads HostConfig; compose
+files receive the variables of HostConfig.compose_env().
+docs/configuration.md is generated from the field descriptions.
 
-Where it is read from, first match wins:
+Search order:
 
-    --host-config PATH          on the command line (sets the variable below)
-    $MARIGOLD_HOST_CONFIG       must exist when set
+    --host-config PATH          sets MARIGOLD_HOST_CONFIG
+    $MARIGOLD_HOST_CONFIG       must exist
     ./marigold-host.toml
     ~/.marigold/marigold-host.toml
 
-No file at all means every default. Unknown sections and keys are
+Defaults apply when no file exists. Unknown sections and keys are
 errors.
 
-Sections, one per layer:
+Sections:
 
-    [platform]   compose files, image tag, logging, worker idle timeout
-    [storage]    the cache directory and where outputs are stored
-    [database]   the platform Postgres, or an external database URL
-    [[registry]] registries searched for applications, in file order
-    [network]    the ports and address the platform publishes
-    [resources]  memory, CPU and process limits per service
-    [models]     model loader settings: global, by type and by name
-    [environment] compose variables, received by a service whose
-                 compose file names them
+    [platform]     compose files, image tag, logging, idle timeout
+    [storage]      cache directory and output storage
+    [database]     platform Postgres, or an external database URL
+    [[registry]]   application registries, in search order
+    [network]      published ports and bind address
+    [resources]    memory, CPU and process limits per service
+    [models]       model loader settings: global, by type, by name
+    [environment]  variables for platform compose files
 
-Secrets stay in the shell environment and never go in this file:
-HF_TOKEN, MARIGOLD_APP_DATABASE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION,
-AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_CONNECTION_STRING.
+Secrets are read from the shell environment: HF_TOKEN,
+MARIGOLD_APP_DATABASE, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+AWS_DEFAULT_REGION, AZURE_STORAGE_ACCOUNT,
+AZURE_STORAGE_CONNECTION_STRING.
 
-This module imports nothing from the rest of the CLI, so every other
-module can import it. [models] is marigold.core.model_settings.HostModelSettings,
-the type the worker reads back from MARIGOLD_MODEL_SETTINGS.
+This module has no imports from the rest of the CLI.
 """
 
 import ipaddress
@@ -57,10 +53,10 @@ DEFAULT_CACHE_DIR = Path.home() / ".marigold" / "cache"
 
 REGISTRY_SCHEMES = ("http://", "https://")
 
-# Registry names follow application names: lowercase, digits, single hyphens.
+# Registry names: lowercase letters, digits, single hyphens.
 _NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
-# Docker's size syntax: a number and an optional unit, as in "512m", "4g".
+# Docker size syntax: number and optional unit, for example "512m".
 _SIZE_RE = re.compile(r"^\d+(\.\d+)?[bkmg]?$")
 
 
@@ -101,7 +97,7 @@ class PlatformSection(_Section):
     @field_validator("compose_files")
     @classmethod
     def _gpu_overlay(cls, value):
-        """gpu is an overlay on cpu, and compose applies files in order."""
+        """Require cpu before gpu. gpu is an overlay on cpu."""
         if "gpu" in value and ("cpu" not in value or value.index("cpu") > value.index("gpu")):
             raise ValueError(
                 f'{value}: "gpu" is an overlay on "cpu" and needs "cpu" before it: '
@@ -173,7 +169,7 @@ class DatabaseSection(_Section):
 
 
 class RegistryEntry(_Section):
-    """One registry. [[registry]] entries are searched in file order."""
+    """A [[registry]] entry. Entries are searched in file order."""
 
     url: str = Field(description="The registry's address: http:// or https://.")
     name: str | None = Field(
@@ -292,14 +288,11 @@ class HostConfig(_Section):
         return value
 
     def registry_urls(self) -> list[str]:
-        """Registry addresses in search order."""
+        """Return registry addresses in search order."""
         return [entry.url for entry in self.registry]
 
     def api_url(self) -> str:
-        """The API's address from this host, from [network].
-
-        A bind on every interface is reached on the loopback address.
-        """
+        """Return the API address. Uses loopback when bound to every interface."""
         address = ipaddress.ip_address(self.network.bind)
 
         if address.is_unspecified:
@@ -309,12 +302,10 @@ class HostConfig(_Section):
         return f"http://{host}:{self.network.api_port}"
 
     def compose_env(self, tag: str) -> dict[str, str]:
-        """The variables the platform compose files read.
+        """Return the variables for the platform's compose files.
 
-        tag is the resolved image tag: platform.tag, or the CLI's
-        version when that is unset. Compose files read each as
-        ${NAME:-default}, with the same defaults as this model, so they
-        also run without the CLI.
+        tag is the resolved image tag. Compose files declare the same defaults,
+        so they also run without the CLI.
         """
         env = {
             "TAG": tag,
@@ -342,7 +333,7 @@ class HostConfig(_Section):
         for service in ("executor", "worker", "api", "postgres", "databases", "webui"):
             limits: ServiceLimits = getattr(self.resources, service)
             prefix = f"MARIGOLD_{service.upper()}"
-            # Docker reads 0 as no limit for memory and CPUs, -1 for pids.
+            # No limit: 0 for memory and CPUs, -1 for pids.
             env[f"{prefix}_MEMORY"] = limits.memory or "0"
             env[f"{prefix}_CPUS"] = str(limits.cpus or 0)
             env[f"{prefix}_PIDS"] = str(limits.pids or -1)
@@ -354,11 +345,7 @@ class HostConfig(_Section):
 
 
 def host_config_path() -> Path | None:
-    """The host config file in use, or None when there is none.
-
-    $MARIGOLD_HOST_CONFIG wins and must exist; then marigold-host.toml
-    in the current directory; then ~/.marigold/marigold-host.toml.
-    """
+    """Return the host config file in use, or None. See the module search order."""
     override = os.environ.get(HOST_CONFIG_ENV)
 
     if override:
@@ -375,19 +362,16 @@ def host_config_path() -> Path | None:
 
 
 def reserved_variables() -> frozenset[str]:
-    """The variables compose_env() sets from sections other than [environment].
+    """Return the variable names [environment] must not set.
 
-    [environment] may not set them, so that each has one place where it is
-    set. AWS_DEFAULT_REGION
-    is reserved although compose_env() sets it only when [storage] region
-    is set. APP_DATABASE_ENV is read from the shell alone, so a value in
-    a config file would have no effect.
+    Includes variables set from other sections, AWS_DEFAULT_REGION, and
+    APP_DATABASE_ENV, which is read from the shell only.
     """
     return frozenset(HostConfig().compose_env("")) | {"AWS_DEFAULT_REGION", APP_DATABASE_ENV}
 
 
 def check_environment(environment: dict, source) -> None:
-    """Reject [environment] keys the platform sets. source names the file."""
+    """Raise if [environment] sets a reserved variable. source names the file."""
     reserved = sorted(set(environment) & reserved_variables())
 
     if reserved:
@@ -418,7 +402,7 @@ def parse_host_config(text: str, source) -> HostConfig:
 
 
 def load_host_config(path: Path | None = None) -> HostConfig:
-    """The host config from path, or from host_config_path(); defaults if none."""
+    """Return the host config, or defaults when no file exists."""
     path = path or host_config_path()
 
     if path is None:

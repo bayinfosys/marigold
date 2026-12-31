@@ -1,12 +1,11 @@
-"""Text-to-speech synthesis using Facebook MMS models.
+"""Text-to-speech with Facebook MMS models.
 
-Language coverage: https://dl.fbaipublicfiles.com/mms/misc/language_coverage_mms.html
+Language coverage:
+https://dl.fbaipublicfiles.com/mms/misc/language_coverage_mms.html
 
-Each TTS model is language-specific. The language code is part of the model
-name (e.g. facebook/mms-tts-eng) and may also be set as the model_langcode
-setting. The request must include a language_code field; the handler logs a
-warning if it does not match the loaded model's language but does not reject
-the request, since the model itself enforces compatibility.
+Each model supports one language, identified by its name or the
+model_langcode setting. A request with a different language_code logs a
+warning and is processed.
 
 Compatible models:
     facebook/mms-tts-eng
@@ -39,12 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_tts(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-speech models.
-
-    The parler-tts family uses a seq2seq architecture and bypasses
-    standard_loader. processor is None for that path; the model is called
-    directly with text inputs at inference time.
-    """
+    """Load a text-to-speech model. processor is None for parler-tts models."""
     from transformers import AutoModelForTextToWaveform as M
     from transformers import AutoTokenizer as T
 

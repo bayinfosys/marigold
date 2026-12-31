@@ -1,18 +1,15 @@
 """Binary object storage.
 
-Callers address objects by key, a relative path such as
-"outputs/txt2img/<id>_image.png". The backend, its root or bucket, and
-its credentials come from the environment and never appear in this
-module's interface.
+Objects are addressed by key, a relative path such as
+"outputs/txt2img/<id>_image.png". Configuration is read from the
+environment.
 
     MARIGOLD_STORAGE           fs (default) | s3
-    MARIGOLD_STORAGE_ROOT      fs: directory keys resolve under (default /data)
-    MARIGOLD_STORAGE_BUCKET    s3: bucket name; must already exist
-    MARIGOLD_STORAGE_ENDPOINT  s3: endpoint URL; unset means AWS S3
+    MARIGOLD_STORAGE_ROOT      fs: root directory (default /data)
+    MARIGOLD_STORAGE_BUCKET    s3: existing bucket
+    MARIGOLD_STORAGE_ENDPOINT  s3: endpoint URL (default: AWS S3)
 
-s3 credentials and region come from boto3's own sources: AWS_ACCESS_KEY_ID,
-AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, a credentials file, or an
-instance role.
+s3 credentials and region are resolved by boto3.
 """
 
 import os

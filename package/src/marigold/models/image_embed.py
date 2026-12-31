@@ -1,8 +1,8 @@
-"""Image embedding model.
+"""Image embedding.
 
-Encodes an image into a fixed-size vector using a vision transformer.
-Uses sentence-transformers for CLIP-compatible models so that image and
-text embeddings share the same vector space and support cross-modal search.
+CLIP models are loaded with sentence-transformers, so that image and text
+embeddings share a vector space. Other checkpoints use AutoImageProcessor
+and AutoModel.
 
 Compatible models:
     clip-ViT-B-32 (openai/clip-vit-base-patch32)
@@ -27,15 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_image_embedding(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Image-to-vector embedding.
-
-    Uses sentence-transformers for CLIP-compatible models so that image and
-    text embeddings share a vector space. For non-CLIP checkpoints falls back
-    to AutoImageProcessor + AutoModel.
-
-    processor is None in the sentence-transformers path; the SentenceTransformer
-    handles tokenisation internally.
-    """
+    """Load an image embedding model. processor is None for sentence-transformers models."""
     from sentence_transformers import SentenceTransformer as ST
 
     T0 = clock()

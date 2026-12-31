@@ -1,11 +1,7 @@
-"""Model handler registry population.
+"""Model handler registration.
 
-MODEL_TYPE values map to handlers through marigold.core.registry._SPECS, which
-is populated by calling load_all(). Call sites that need the full
-registry -- the worker, the cache container -- call load_all()
-explicitly; importing this module alone does not import any handler.
-
-The worker's entry point is marigold.models.entrypoint_handlers.local_handler.
+load_all() imports the handler modules, which register themselves in
+marigold.core.registry._SPECS. Importing this package does not.
 """
 
 import logging
@@ -21,11 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_all():
-    """Import all handler modules to populate marigold.core.registry._SPECS.
-
-    Must be called before any code that looks up _SPECS by model type.
-    Importing this module alone does not trigger these imports.
-    """
+    """Import all handler modules. Call before any lookup in _SPECS."""
     from marigold.models import http  # noqa: F401
     from marigold.models import txt2audio  # noqa: F401
     from marigold.models import asr  # noqa: F401

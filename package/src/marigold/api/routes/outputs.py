@@ -1,8 +1,7 @@
-"""Outputs: /outputs/{message_id}.
+"""Job outputs: /outputs/{message_id}.
 
-message_id is the content hash of a submission: its model type and its
-body, which holds the model's name. Sending the same submission again
-gives the same message_id, and the stored output.
+message_id is a hash of the model type and request body, including the
+model name. Identical submissions share a message_id and stored output.
 """
 
 import posixpath
@@ -68,10 +67,10 @@ async def get_output(
     field: str,
     user=Security(apikey_auth),
 ):
-    """Serve one binary output, with the Content-Type stored in its reference.
+    """Return one binary output with its stored Content-Type.
 
-    202 while the job is queued or running; 404 for an unknown job, a
-    failed job, an undeclared field, or an object missing from the store.
+    202: job queued or running. 404: unknown job, failed job, undeclared
+    field, or missing object.
     """
     results_cache = request.app.state.results_cache
     full_id = "API#" + message_id

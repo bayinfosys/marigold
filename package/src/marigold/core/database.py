@@ -1,9 +1,4 @@
-"""core/database.py -- connections to the platform database.
-
-The single place a Postgres connection is opened. Callers wrap the
-connection in whatever they need (a dynawrap PostgresBackend, a
-PostgresQueueBackend); none of them import psycopg2 to get one.
-"""
+"""Platform database connections. The only module that opens them."""
 
 import logging
 import os
@@ -15,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class DatabaseUnavailable(Exception):
-    """The platform database could not be reached, or is not configured."""
+    """The platform database is unreachable or not configured."""
 
 
 def get_database_connection(
@@ -25,12 +20,9 @@ def get_database_connection(
 ):
     """Open an autocommit connection to the platform database.
 
-    dsn defaults to MARIGOLD_DATABASE_URL. retries > 0 waits for a
-    database still starting, which is the case for any container
-    started in a different compose project from Postgres.
-
-    Autocommit matches every existing caller, and means a failed
-    statement does not leave the connection in an aborted transaction.
+    dsn        default: MARIGOLD_DATABASE_URL
+    retries    retries after a failed attempt, for a database that is starting
+    interval   seconds between attempts
     """
     dsn = dsn or os.environ.get("MARIGOLD_DATABASE_URL")
 

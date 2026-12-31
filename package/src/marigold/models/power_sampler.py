@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 class ModelVRAMError(Exception):
-    """Raised when a model cannot fit entirely in GPU VRAM."""
+    """A model does not fit in VRAM."""
     pass
 
 
@@ -28,15 +28,7 @@ def get_vram_usage() -> int:
 
 
 def get_vram_state() -> dict:
-    """Capture current VRAM state across every visible GPU device.
-
-    Returns zeros if CUDA is unavailable or the query fails.
-    Queries fresh each call so values reflect current state at
-    the point of measurement. Aggregates across all devices -- a
-    single mem_get_info(0) call missed anything resident on a
-    second GPU, the same gap get_vram_usage had before it summed
-    across devices.
-    """
+    """Return current VRAM totals across all visible GPUs. Zeros if unavailable."""
     if not torch.cuda.is_available():
         return {"free_vram_b": 0, "total_vram_b": 0, "usable_vram_b": 0}
     try:
@@ -54,29 +46,21 @@ def get_vram_state() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Parameter extraction -- one function per model backing type
+# Parameter extraction by model type
 # ---------------------------------------------------------------------------
 
 def _params_from_transformer(model) -> list:
-    """Extract parameters from a transformers-backed model.
+    """Return the named parameters of a transformers or sentence-transformers model.
 
-    Expects model.model to be an nn.Module with a named_parameters() method,
-    which covers AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq,
-    and the sentence-transformers wrappers used by text-embedding models.
+    Requires model.model to be an nn.Module.
     """
     return list(model.model.named_parameters())
 
 
 def _params_from_diffusion_pipeline(model) -> list:
-    """Extract parameters from a diffusers DiffusionPipeline.
+    """Return the named parameters of a diffusers DiffusionPipeline.
 
-    A DiffusionPipeline is a composite object. Its sub-components are
-    accessible via .components, which returns a dict of name to object.
-    Only components that are nn.Module instances carry parameters.
-
-    Covers StableDiffusionPipeline, StableDiffusionXLPipeline,
-    StableDiffusion3Pipeline, FluxPipeline, and any pipeline whose
-    components follow the standard diffusers pattern.
+    Reads the nn.Module entries of .components.
     """
     params = []
     for component_name, component in model.model.components.items():
@@ -87,12 +71,7 @@ def _params_from_diffusion_pipeline(model) -> list:
 
 
 def _params_from_transformers_pipeline(model) -> list:
-    """Extract parameters from a transformers Pipeline, through its model.
-
-    Covers the automatic-speech-recognition pipeline the asr handler
-    loads. The pipeline's tokenizer and feature extractor hold no
-    parameters.
-    """
+    """Return the named parameters of a transformers Pipeline's model."""
     return list(model.model.model.named_parameters())
 
 
@@ -101,17 +80,11 @@ def _params_from_transformers_pipeline(model) -> list:
 # ---------------------------------------------------------------------------
 
 def _extract_named_parameters(model_name: str, model) -> list:
-    """Dispatch to the appropriate parameter extractor for model.model.
+    """Return the named parameters of model.model.
 
-    A handler whose model is None, such as the http handler, has no
-    weights and no parameters to place.
-
-    Raises NotImplementedError for unrecognised backing types so that new
-    model types are caught explicitly rather than silently producing an
-    incorrect VRAM check.
-
-    To add support for a new backing type: implement a _params_from_*
-    function above and add an isinstance branch here.
+    Returns none for handlers without weights. Raises NotImplementedError
+    for unknown types; add a _params_from_* function and a branch here to
+    support a new one.
     """
     from diffusers import DiffusionPipeline
     from transformers import Pipeline
@@ -141,23 +114,13 @@ def _extract_named_parameters(model_name: str, model) -> list:
 # ---------------------------------------------------------------------------
 
 def check_model_vram(model_name: str, model) -> dict[str, int]:
-    """Raise ModelVRAMError if any model parameters were offloaded to CPU.
+    """Verify that all model parameters are on a GPU.
 
-    Returns the placement of a model that fits: the bytes of its
-    parameters on each device, such as {"cuda:0": ..., "cuda:1": ...}.
-
-    Dispatches parameter extraction via _extract_named_parameters. Raises
-    NotImplementedError for unhandled model backing types.
-
-    Note: this only distinguishes "cpu"/"meta" from "cuda" -- it does not
-    check which CUDA device a parameter landed on, since a tensor split
-    across cuda:0 and cuda:1 is equally fine for this check. It exists to
-    catch CPU/disk offload; the placement it returns is the per-device
-    report.
-
-    The error message logged: off-GPU tensor count and bytes, on-GPU bytes,
-    free and total memory for each device. It also becomes the failed_reason,
-    a 409 response explains the load failure using this message.
+    Returns {device: bytes}. Raises ModelVRAMError when parameters are on
+    "cpu" or "meta"; placement across several GPUs is accepted. The message
+    includes tensor count, bytes on and off GPU and memory per device, and is
+    returned to clients in 409 responses. Raises NotImplementedError for
+    unknown model types.
     """
     named_params = _extract_named_parameters(model_name, model)
 
@@ -195,18 +158,11 @@ def check_model_vram(model_name: str, model) -> dict[str, int]:
 
 
 class PowerSampler:
-    """Background NVML sampler, scoped to one request via context manager.
+    """Sample GPU power through NVML during a request.
 
-    Mirrors _heartbeat/_heartbeat_context's thread+Event pattern, with a
-    sub-second interval instead of visibility_timeout's, and a read instead
-    of a write. Captures device state at the time of the request, not a
-    property of the request itself -- under concurrency > 1 on a worker
-    that ran requests in parallel, a sample reflects whatever both GPUs
-    were doing at that instant, the same caveat as vram_usage_bytes.
-
-    Holds one NVML handle per visible device and sums power draw across
-    all of them each tick -- a single-handle reading previously missed
-    anything drawn by a second GPU entirely.
+    Runs in a background thread. Power is summed over all visible devices.
+    Readings are device totals: with concurrent requests, they include all
+    activity on the GPUs.
     """
 
     def __init__(self, interval: float = 0.1):
@@ -251,11 +207,7 @@ class PowerSampler:
 
     @contextmanager
     def sample(self):
-        """One sampling window per call -- safe to call once per message
-        on a long-lived instance. Resets readings and the stop flag each
-        time; without that, state from message 1 leaks into every
-        message after it.
-        """
+        """Context manager for one sampling window. Resets previous readings."""
         self._readings = []
         self._stop.clear()
 
@@ -284,9 +236,9 @@ class PowerSampler:
             self.max_vram_usage = 0
 
     def as_usage_fields(self) -> dict:
-        """The one place that maps sampled readings onto ModelUsageStats field
-        names. Adding a metric means adding it here and to ModelUsageStats --
-        nowhere else needs to change.
+        """Return the readings as ModelUsageStats fields.
+
+        Add new metrics here and in ModelUsageStats.
         """
         return {
             "power_watts_peak":    self.peak_watts,
@@ -297,10 +249,7 @@ class PowerSampler:
         }
 
     def shutdown(self):
-        """nvmlShutdown is expensive; called per model load/unload, not per
-        inference request. It shuts down the NVML library as a whole, not
-        per-handle, so this is unaffected by holding multiple handles.
-        """
+        """Shut down NVML. Call once per model load, not per request."""
         if self._nvml_handles:
             try:
                 pynvml.nvmlShutdown()

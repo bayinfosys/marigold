@@ -1,23 +1,19 @@
-"""The registries a host installs from: the list, and fetching from it.
+"""Configured registries: list management, lookup and download.
 
-cli/registry.py builds a registry. This module is the other side: the
-[[registry]] entries in marigold-host.toml, and resolving an
-application name against them.
+    marigold registry add [NAME] URL
+    marigold registry list
+    marigold registry remove NAME|URL
 
-    marigold registry add [NAME] URL     append a [[registry]] entry
-    marigold registry list               the entries, in search order
-    marigold registry remove NAME|URL    remove one
+    marigold application install chat          highest version
+    marigold application install chat@v0.0.2   specified version
 
-    marigold application install chat          highest version, first registry listing it
-    marigold application install chat@v0.0.2   that version
+Lookup reads <url>/marigold-applications.json. The first registry in
+file order that lists the name supplies it. The archive is verified
+against the index sha256 before extraction, and its files against the
+index digest afterwards. Registry names are labels only.
 
-Resolution follows the protocol: GET <url>/marigold-applications.json,
-the first registry in file order that lists the name supplies it, and
-the archive must match the index's sha256 before it is unpacked and its
-files the index's digest after. Registry names are local labels, shown
-by list; nothing resolves by them yet.
-
-The host config is edited with tomlkit, so comments and layout survive.
+marigold-host.toml is edited with tomlkit, which preserves comments and
+layout. See cli/registry.py for building a registry.
 """
 
 import hashlib
@@ -42,7 +38,7 @@ TIMEOUT = 30.0
 # ---------------------------------------------------------------------------
 
 def _config_file() -> Path:
-    """The host config to edit: the one in use, or the default path."""
+    """Return the host config file in use, or the default path."""
     return host_config_path() or DEFAULT_HOST_CONFIG_PATH
 
 
@@ -51,7 +47,7 @@ def _load_document(path: Path) -> tomlkit.TOMLDocument:
 
 
 def _save_document(path: Path, document: tomlkit.TOMLDocument) -> None:
-    """Validate against HostConfig, then write."""
+    """Validate the document against HostConfig, then write it."""
     text = tomlkit.dumps(document)
     parse_host_config(text, path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,7 +55,7 @@ def _save_document(path: Path, document: tomlkit.TOMLDocument) -> None:
 
 
 def add(url: str, name: str | None = None) -> tuple[Path, RegistryEntry]:
-    """Append a registry; it is searched after those already listed."""
+    """Append a registry to the end of the search order."""
     entry = RegistryEntry(url=url, name=name)
     path = _config_file()
     document = _load_document(path)
@@ -79,7 +75,7 @@ def add(url: str, name: str | None = None) -> tuple[Path, RegistryEntry]:
 
 
 def remove(key: str) -> tuple[Path, dict]:
-    """Remove the registry whose name or url is key."""
+    """Remove the registry whose name or URL matches key."""
     path = _config_file()
     document = _load_document(path)
     entries = document.get("registry", [])
@@ -102,7 +98,7 @@ def remove(key: str) -> tuple[Path, dict]:
 # ---------------------------------------------------------------------------
 
 def fetch_index(url: str) -> dict:
-    """A registry's index."""
+    """Return a registry's index."""
     response = httpx.get(urljoin(url, INDEX_NAME), timeout=TIMEOUT, follow_redirects=True)
     response.raise_for_status()
     index = response.json()
@@ -124,10 +120,9 @@ def _highest(versions: list[str]) -> str:
 
 
 def resolve(target: str, registries: list[RegistryEntry]) -> tuple[str, str, dict]:
-    """(registry url, version, index entry) for 'name' or 'name@version'.
+    """Resolve 'name' or 'name@version'. Return (registry URL, version, index entry).
 
-    The first registry, in file order, whose index lists the name
-    supplies it.
+    Uses the first registry, in file order, that lists the name.
     """
     name, _, version = target.partition("@")
 
@@ -156,7 +151,7 @@ def resolve(target: str, registries: list[RegistryEntry]) -> tuple[str, str, dic
 
 
 def download(registry_url: str, entry: dict, directory: Path) -> Path:
-    """Fetch an entry's archive into directory and check its sha256."""
+    """Download an entry's archive into directory. Verify its sha256."""
     url = urljoin(registry_url, entry["archive"])
     archive = directory / Path(entry["archive"]).name
     digest = hashlib.sha256()
@@ -176,7 +171,7 @@ def download(registry_url: str, entry: dict, directory: Path) -> Path:
 
 
 def fetch(target: str, registries: list[RegistryEntry], directory: Path) -> tuple[Path, str, str, dict]:
-    """(archive, registry url, version, index entry) for a name."""
+    """Resolve and download. Return (archive, registry URL, version, index entry)."""
     url, version, entry = resolve(target, registries)
     return download(url, entry, directory), url, version, entry
 

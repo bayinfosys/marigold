@@ -61,9 +61,9 @@ SPOT_HISTORY_DAYS = 30
 # ---------------------------------------------------------------------------
 
 def get_od_prices(region: str, instance_types: list) -> dict[str, Optional[float]]:
-    """
-    Returns {instance_type: hourly_usd} for on-demand Linux prices.
-    Price List API is only available in us-east-1.
+    """Return {instance_type: hourly USD} for on-demand Linux.
+
+    The Price List API is available in us-east-1 only.
     """
     client = boto3.client("pricing", region_name="us-east-1")
 
@@ -116,7 +116,7 @@ def _extract_price(od_terms: dict) -> Optional[float]:
 
 
 def _get_region_name_map() -> dict[str, str]:
-    """Map region codes to long names used by the Price List API."""
+    """Return {region code: Price List API region name}."""
     ssm = boto3.client("ssm", region_name="us-east-1")
     result = {}
     try:
@@ -144,10 +144,9 @@ def _get_region_name_map() -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 def get_spot_prices(region: str, instance_types: list, days: int) -> dict[str, list[float]]:
-    """
-    Returns {instance_type: [price, ...]} for Linux/UNIX spot prices
-    over the trailing N days. All AZs included; prices are pooled per
-    instance type.
+    """Return {instance_type: [price, ...]} for Linux/UNIX spot instances.
+
+    Covers the last N days, pooled across availability zones.
     """
     client = boto3.client("ec2", region_name=region)
     start  = datetime.now(timezone.utc) - timedelta(days=days)

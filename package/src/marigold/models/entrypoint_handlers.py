@@ -1,22 +1,17 @@
-"""Entry point for the Marigold worker.
+"""Worker entry point.
 
-local_handler() constructs the Postgres backends and starts the model
-scheduler. It is called directly by the container CMD and never
-imported transitively.
+Environment:
 
-Environment variables
----------------------
     MARIGOLD_DATABASE_URL           psycopg2 DSN
     MARIGOLD_MODEL_CATALOGUE_TABLE  catalogue table (default: model_catalogue)
     MARIGOLD_RESULTS_TABLE          results table (default: results)
     MARIGOLD_WORKERS_TABLE          workers table (default: workers)
     MARIGOLD_EVENTS_TABLE           lifecycle events table (default: events)
-    MARIGOLD_VISIBILITY_TIMEOUT     seconds a claimed message stays
-                                    invisible to other workers (default: 300)
-    MARIGOLD_QUEUE_IDLE_TIMEOUT     seconds a model stays resident once its
-                                    queue empties (default: 0)
-    MARIGOLD_MODEL_SETTINGS         the host's [models] as JSON, read once
-                                    here (default: empty)
+    MARIGOLD_VISIBILITY_TIMEOUT     seconds a claimed message stays hidden
+                                    (default: 300)
+    MARIGOLD_QUEUE_IDLE_TIMEOUT     seconds a model stays loaded with an
+                                    empty queue (default: 0)
+    MARIGOLD_MODEL_SETTINGS         host [models] as JSON (default: empty)
     LIFECYCLE_TOPIC                 lifecycle topic name (default: lifecycle)
 """
 
@@ -29,24 +24,14 @@ logger = logging.getLogger(__name__)
 
 
 def local_handler():
-    """Worker entry point.
+    """Run the model scheduler with Postgres backends.
 
-    Constructs Postgres backends from MARIGOLD_DATABASE_URL and runs a
-    ModelScheduler against the model catalogue table, which the cache
-    container populates. Creates the results, workers, events and
-    catalogue tables if they do not exist (idempotent); table creation belongs to
-    the cache container, and this is the one remaining exception,
-    recorded in ARCHITECTURE.md.
+    Creates the results, workers, events and catalogue tables if absent.
+    Waits while the catalogue is empty.
 
-    The scheduler reads the catalogue each sweep, so this handler starts
-    cleanly against an empty or absent catalogue: it sleeps until rows
-    appear, then serves them.
-
-    MARIGOLD_QUEUE_IDLE_TIMEOUT decides how long a model stays resident
-    once its queue empties. 0 releases it immediately, which is what one
-    GPU serving many models wants. A positive value holds it for that
-    many seconds, which suits a small catalogue where reload cost
-    dominates. See the note on -1 in QueueRunner before using it.
+    MARIGOLD_QUEUE_IDLE_TIMEOUT: 0 unloads a model as soon as its queue is
+    empty; a positive value keeps it loaded for that many seconds; -1 keeps
+    it loaded indefinitely and blocks other models.
     """
     from marigold.backend.messaging.local import LocalNotificationBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend
@@ -79,9 +64,8 @@ def local_handler():
     PostgresBackend.create_table(conn, results_table)
     results_cache = ResultsCache(db_backend, results_table)
 
-    # The cache container creates this on every platform start; creating
-    # it here too keeps a worker started by hand from failing its first
-    # sweep on a fresh database.
+    # Normally created by the cache container. Required when the worker is
+    # started separately.
     PostgresBackend.create_table(conn, models_table)
 
     host_settings = load_host_settings()

@@ -1,20 +1,13 @@
-"""Applications: identity, declared models, installation, resolution.
+"""Application identity, installation and resolution.
 
-An application is a directory, or an archive that extracts to one,
-containing marigold.toml, its models.yaml files and its code.
-Resolution turns an installed name, a directory, an archive or a
-namespaced reference into a root on local disk; everything downstream
-sees a directory and cannot tell which route produced it.
+An application is a directory, or an archive of one, containing
+marigold.toml, models.yaml files and code. resolve_target() maps a name,
+directory or archive to a local root.
 
-The cache container reads only the cache, so an application it must
-see has to be installed; the executor mounts whatever root resolution
-produced, which is what makes editing an application directory in
-place work.
+The cache container reads installed applications only. The executor
+mounts the resolved root, so a directory can be edited in place.
 
-The installed index is written here for now. It belongs with the cache
-container eventually, for the same reason model registration does: it
-is local state the platform reads, behind a container that owns that
-write access.
+TODO: move the installed index to the cache container.
 """
 
 import json
@@ -47,17 +40,11 @@ def declared_name(
     config: dict,
     require_declared: bool = False,
 ) -> str:
-    """An application's name: [application].name.
+    """Return [application].name.
 
-    Running straight from a directory may leave it out, and the
-    directory name stands in. Building or installing an archive passes
-    require_declared, because an extracted archive sits in a
-    content-addressed directory whose name says nothing about the
-    application, so the archive must carry its name itself.
-
-    Applications carry no version. A version is the registry's tag,
-    given to the build that publishes it; anything built or installed
-    outside a registry is LOCAL_VERSION.
+    Falls back to the directory name, unless require_declared is set, as it
+    is for archives. Applications have no version of their own; the
+    version is the registry tag, or LOCAL_VERSION.
     """
     name = config.get("application", {}).get("name")
 
@@ -80,18 +67,11 @@ def declared_name(
 
 
 def application_name(application_dir: Path, config: dict) -> str:
-    """The name this application's containers run under.
+    """Return the name used for the application's containers.
 
-    [execution].name, then [application].name, then the directory name.
-    Declaring it lets one application run under two names, and stops an
-    archive extracting to a content-addressed directory from moving an
-    application's containers out from under it.
-
-    A derived name is coerced to the character set compose accepts
-    (underscores and dots become hyphens), since a directory name is
-    not written with compose in mind. A declared name is taken as given
-    and rejected if it does not fit, because a silent rewrite of
-    something the author typed is worse than an error.
+    Precedence: [execution].name, [application].name, directory name. A
+    directory name is normalised for compose. An invalid declared name is an
+    error.
     """
     declared = (
         config.get("execution", {}).get("name")
@@ -120,7 +100,7 @@ def application_name(application_dir: Path, config: dict) -> str:
 
 
 def models_yaml_paths(application_dir: Path, config: dict) -> list[Path]:
-    """The models.yaml files an application declares, as host paths."""
+    """Return the application's models.yaml files as host paths."""
     names = setting(config, "application", "models_yaml", ["models.yaml"])
     paths = [application_dir / name for name in names]
     missing = [p for p in paths if not p.exists()]
@@ -134,12 +114,7 @@ def models_yaml_paths(application_dir: Path, config: dict) -> list[Path]:
 
 
 def application_models(application_dir: Path, config: dict) -> list:
-    """The catalogue items an application declares.
-
-    Parsed in-process, which is what `cache validate` is: no torch, no
-    network, no database at import time in marigold.core.catalogue, checked
-    directly before this was written.
-    """
+    """Return the catalogue items an application declares. Parsed in-process."""
     from marigold.core.catalogue import load_catalogue_from_yaml
 
     return load_catalogue_from_yaml(
@@ -156,7 +131,7 @@ def installed_index_path() -> Path:
 
 
 def load_installed() -> dict:
-    """The installed application index: name -> record."""
+    """Return the installed application index: {name: record}."""
     path = installed_index_path()
 
     if not path.exists():
@@ -182,11 +157,10 @@ def save_installed(index: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def build_archive(source: Path, output: Path, version: str = LOCAL_VERSION) -> tuple[Path, int, str]:
-    """Build an application archive from an application directory.
+    """Build an archive. Return (path, file count, manifest digest).
 
-    output is a directory, or a filename when it ends in an archive
-    suffix; a directory gets <name>-<version>.tar.gz. Returns (archive
-    path, file count, manifest digest).
+    output is a directory or an archive filename. A directory receives
+    <name>-<version>.tar.gz.
     """
     config_path = source / APPLICATION_CONFIG_NAME
 
@@ -212,14 +186,11 @@ def install(
     expected_manifest: str | None = None,
     registry: str | None = None,
 ) -> tuple[str, Path, dict, dict | None]:
-    """Install an application archive.
+    """Install an archive. Return (name, root, record, previous record or None).
 
-    version is the registry tag it was published under, or
-    LOCAL_VERSION. expected_manifest, when given, is the digest the
-    registry's index records; the installed files must match it.
-    registry is the registry it came from, recorded for list.
-
-    Returns (name, root, record, previous record or None).
+    version             registry tag, or LOCAL_VERSION
+    expected_manifest   digest the installed files must match
+    registry            source registry, recorded for `application list`
     """
     extracted, root, digest, kept = archives.extract_archive(archive)
     _, manifest_digest = manifest.application_manifest(root)
@@ -252,7 +223,7 @@ def install(
 
 
 def verify(name: str) -> tuple[dict, str]:
-    """(installed record, digest of the files now) for one application."""
+    """Return (installed record, current digest) for an application."""
     record = load_installed().get(name)
 
     if record is None:
@@ -263,11 +234,10 @@ def verify(name: str) -> tuple[dict, str]:
 
 
 def uninstall(name: str) -> dict:
-    """Remove an application from the installed index, returning its record.
+    """Remove an application from the installed index. Return its record.
 
-    The extracted tree goes with it unless another installed application
-    shares the digest. The archive stays in the cache: it is
-    content-addressed, and keeping it makes a reinstall free.
+    Deletes the extracted tree unless another application shares its digest.
+    The archive is retained.
     """
     index = load_installed()
     record = index.pop(name, None)
@@ -288,20 +258,13 @@ def uninstall(name: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def resolve_target(target: str) -> Path:
-    """Resolve a target to an application root on local disk.
+    """Return the local root of a target.
 
-    target is the name of an installed application, a directory, an
-    application archive (.tar.gz/.tgz/.marigold), or a namespaced
-    reference '<namespace>.<name>' (e.g. 'bayinfosys.simple-rag').
+    target is an installed name, a directory or an archive
+    (.tar.gz/.tgz/.marigold). Installed names take precedence over
+    directories; use './name' to select a directory.
 
-    The installed index is checked first, so a directory sitting in the
-    working directory does not shadow an installed application of the
-    same name. A path is still a path: './platform-test' resolves to the
-    directory.
-
-    Namespaced references will resolve through the remotes in the
-    host config, fetching an archive that then takes the archive path
-    above. Not implemented: see TODO.md, package distribution.
+    Namespaced references ('<namespace>.<name>') are not implemented.
     """
     installed = load_installed().get(target)
 

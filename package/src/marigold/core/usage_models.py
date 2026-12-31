@@ -1,9 +1,4 @@
-"""Usage records.
-
-UsageItem is one row in the usage table: a billable or measurable event,
-written once and never updated. ModelUsageStats, the inference-level
-facts, is defined in marigold.core.schemas and carried here as model_stats.
-"""
+"""Usage record schema. ModelUsageStats is defined in marigold.core.schemas."""
 
 from datetime import datetime, timezone
 from typing import ClassVar, Optional
@@ -15,18 +10,10 @@ from marigold.core.schemas import ModelUsageStats
 
 
 class UsageItem(DBItem, BaseModel):
-    """One record in the usage table.
+    """A usage record. Written once, never updated.
 
-    model_stats is populated for inference requests and null for other
-    event types as those are added.
-
-    The sort key ends in the message id. recorded_at has one-second
-    resolution, so two requests from one user to one model within the
-    same second share every other segment; without the message id the
-    second write would replace the first. Queries by date or operation
-    are prefix queries and are unaffected.
-
-    Written once per event. Never updated.
+    model_stats is set for inference requests. The sort key ends with the
+    message ID, because recorded_at has one-second resolution.
     """
 
     pk_pattern: ClassVar[str] = "METRIC#RAW#USER#{user_id}"

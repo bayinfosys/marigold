@@ -1,11 +1,7 @@
-"""
-core/db_models.py -- item definitions for the platform's tables.
+"""Item definitions of the platform's tables.
 
-PK/SK patterns are the authoritative source for all key construction.
-Values are sourced from CONTRACTS.md. No key strings are constructed
-anywhere outside this module.
-
-Items are persisted through a dynawrap backend: Postgres on the platform.
+Partition and sort keys are defined here only. Items are stored through a
+dynawrap backend.
 """
 import time
 from hashlib import md5 as _md5
@@ -24,12 +20,7 @@ _DEFAULT_TTL_OFFSET = 86400 * 30  # 30 days
 
 
 class ResultsItem(DBItem, BaseModel):
-    """One inference result record in the results cache.
-
-    job_id is an opaque unique identifier for the inference job.
-    The caller is responsible for constructing job_id before creating
-    this record. ResultsItem has no knowledge of how job_id is derived.
-    """
+    """An inference result. job_id is an opaque identifier supplied by the caller."""
 
     pk_pattern: ClassVar[str] = "USER#{user_id}"
     sk_pattern: ClassVar[str] = "{job_id}"
@@ -52,21 +43,11 @@ class ResultsItem(DBItem, BaseModel):
 
 
 class WorkerEnvironment(DBItem, BaseModel):
-    """What a worker node is and what it is running on.
+    """Hardware and software of a worker.
 
-    Written once at worker startup, append-only: a restart writes a new
-    record rather than updating, so an inference resolves to the
-    environment that actually ran it. started_at is the sort key, so
-    records for one worker come back in chronological order.
-
-    started_at is an ISO-8601 UTC string rather than a datetime because
-    sort keys compare lexicographically, and a fixed-width ISO string is
-    the only format where that ordering is also chronological. Matches
-    WorkerEvent.timestamp and InstanceEvent.timestamp.
-
-    No TTL. A usage row from six months ago resolving to a deleted
-    environment record loses the provenance this table exists to
-    provide.
+    Written at worker startup. Append-only, without expiry, so that usage
+    records can be resolved to the environment that produced them.
+    started_at is an ISO-8601 UTC string, which sorts chronologically.
     """
 
     pk_pattern: ClassVar[str] = "WORKERENV#{worker_id}"
@@ -94,12 +75,11 @@ class WorkerEnvironment(DBItem, BaseModel):
 
 
 class WorkerStatus(DBItem, BaseModel):
-    """A worker saying that it is running, and which model it holds.
+    """Periodic worker report: liveness and loaded model.
 
-    Written on an interval and when the model changes, append-only. All
-    workers share one partition, so the newest rows name every worker
-    that is running. What a worker is stays in its WorkerEnvironment,
-    found by worker_id and started_at, which keeps these rows small.
+    Written at intervals and on model change. Append-only. All workers share
+    one partition. Resolved to a WorkerEnvironment by worker_id and
+    started_at.
     """
 
     pk_pattern: ClassVar[str] = "WORKERSTATUS"
@@ -112,15 +92,9 @@ class WorkerStatus(DBItem, BaseModel):
 
 
 class WorkerEvent(DBItem, BaseModel):
-    """One lifecycle event for one model: a request, a load, the worker.
+    """A lifecycle event of a model.
 
-    Keyed by model, sorted by timestamp then event type, so a query on
-    one model returns its history in time order, and reversed, newest
-    first. timestamp is ISO-8601 UTC for the same reason as
-    WorkerEnvironment.started_at.
-
-    No TTL: rows accumulate, so a model's history survives restarts and
-    log rotation.
+    Partitioned by model and sorted by timestamp. No expiry.
     """
 
     pk_pattern: ClassVar[str] = "WORKER#{model_hash}"
@@ -148,7 +122,7 @@ class WorkerEvent(DBItem, BaseModel):
 
 
 class InstanceEvent(DBItem, BaseModel):
-    """instance events show cpu/gpu machines starting and stopping"""
+    """Start or stop of a CPU or GPU machine."""
 
     pk_pattern: ClassVar[str] = "INSTANCE#{instance_id}"
     sk_pattern: ClassVar[str] = "EVENT#{event_type}#{timestamp}"
@@ -175,11 +149,10 @@ class InstanceEvent(DBItem, BaseModel):
 
 
 class ModelCatalogueItem(DBItem, BaseModel):
-    """One entry in the model catalogue.
+    """A model catalogue entry.
 
-    Sourced from models-*.yaml at init time; hash and queue_name are
-    derived, not stored input -- never set them directly, they are
-    fixed by model_name and model_type.
+    Created from models.yaml. hash and queue_name are derived from name and
+    type.
     """
 
     pk_pattern: ClassVar[str] = "MODEL#{type}"
@@ -201,7 +174,7 @@ class ModelCatalogueItem(DBItem, BaseModel):
     @computed_field
     @property
     def hash(self) -> str:
-        """md5(model_name#model_type) -- the compound key, replacing md5(name)."""
+        """md5 of model_name#model_type."""
         return _md5(f"{self.name}#{self.type.value}".encode()).hexdigest()
 
     @computed_field
@@ -211,21 +184,14 @@ class ModelCatalogueItem(DBItem, BaseModel):
 
     @property
     def failed(self) -> bool:
-        """A worker has attempted this model and the load failed.
-
-        Runtime state, written by the worker. Absent from models.yaml and
-        carried across a reconcile unchanged.
-        """
+        """True if a worker failed to load this model. Set by the worker."""
         return self.failed_reason is not None
 
 
 class ApplicationCatalogueItem(DBItem, BaseModel):
-    """One installed application, as its manifest declares it.
+    """An installed application, from its marigold.toml.
 
-    Written by the cache container, from the installed index and each
-    application's marigold.toml. It holds what the application is, and
-    nothing about whether it runs: the platform keeps no record of
-    applications starting and stopping.
+    Written by the cache container. Contains no runtime state.
     """
 
     pk_pattern: ClassVar[str] = "APPLICATION"

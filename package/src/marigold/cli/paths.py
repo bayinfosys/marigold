@@ -1,7 +1,6 @@
-"""The cache layout: one definition of where things live on disk.
+"""Cache directory layout.
 
-Compose receives these paths as environment variables rather than
-composing them itself, so the host and the containers cannot disagree.
+Paths are passed to compose as environment variables.
 """
 
 from pathlib import Path
@@ -15,37 +14,32 @@ CACHE_SUBDIRS = {
     "applications": "data/applications",
 }
 
-# Mounted by platform services that write as their own users. Created
-# here as the host user before compose runs: a bind mount whose source
-# is missing makes Docker create it, and its parents, owned by root,
-# which leaves the rest of the cache unwritable to the CLI.
+# Mounted by services with their own users. Must exist before compose runs:
+# Docker creates missing bind sources, and their parents, owned by root.
 SERVICE_SUBDIRS = ("data/postgres", "data/webui", "data/databases")
 
-# Inside the applications directory, anything that is not one
-# application's own directory starts with an underscore or contains a
-# dot. Application names are [a-z0-9-] only, so neither can collide.
+# Reserved entries in the applications directory. An underscore or dot
+# prevents collision with application names, which are [a-z0-9-].
 ARCHIVES_SUBDIR = "_archives"           # archives as installed, by digest
 EXTRACTED_SUBDIR = "_src"               # extracted application trees
 INSTALLED_INDEX_NAME = "installed.json"
 
-# Where the applications directory is mounted in the cache container,
-# which is how it reads an installed application's models.yaml.
+# Mount point of the applications directory in the cache container.
 CONTAINER_APPLICATIONS_DIR = "/applications"
 
 
 class CacheNotWritable(Exception):
-    """The cache layout is missing and cannot be created as this user."""
+    """The cache layout is missing and cannot be created by this user."""
 
 
 def cache_paths(cache_dir: Path) -> dict[str, Path]:
-    """Absolute host paths for everything under the cache root.
+    """Return absolute host paths of the cache directories.
 
-    models       -- downloaded weights, the model cache proper
-    tmp          -- worker offload space
-    outputs      -- inference outputs written by the worker
-    applications -- installed applications: the index, the archives they
-                    were installed from, the extracted trees and each
-                    application's own outputs and evals
+    models         downloaded weights
+    tmp            worker offload space
+    outputs        inference outputs
+    applications   installed index, archives, extracted trees, and each
+                   application's outputs and evals
     """
     return {name: cache_dir / rel for name, rel in CACHE_SUBDIRS.items()}
 
@@ -63,21 +57,19 @@ def installed_index_path(cache_dir: Path) -> Path:
 
 
 def cache_dir_from_config(config: dict) -> Path:
-    """The cache root from a merged config: [storage] location."""
+    """Return the cache root of a merged config: [storage] location."""
     return Path(config["storage"]["location"])
 
 
 def cache_dir_from_system_config() -> Path:
-    """The cache root for commands with no application in hand."""
+    """Return the cache root from the host config."""
     return load_host_config().storage.location
 
 
 def container_path(path: Path, cache_dir: Path) -> str:
-    """A host path under the applications directory, as the cache
-    container sees it.
+    """Map a host path to its path in the cache container.
 
-    Raises if the path is outside: the cache container mounts the cache
-    and nothing else, so an application it must read has to be installed.
+    Raises if the path is outside the applications directory.
     """
     applications = cache_paths(cache_dir)["applications"]
 
@@ -95,10 +87,7 @@ def container_path(path: Path, cache_dir: Path) -> str:
 
 
 def ensure_cache_layout(cache_dir: Path) -> dict[str, Path]:
-    """Create the cache layout, returning the paths.
-
-    Called before anything the CLI writes from the host. Idempotent.
-    """
+    """Create the cache layout and return its paths. Idempotent."""
     paths = cache_paths(cache_dir)
     extra = [archives_dir(cache_dir), extracted_applications_dir(cache_dir)]
     extra += [cache_dir / relative for relative in SERVICE_SUBDIRS]

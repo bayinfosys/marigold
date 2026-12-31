@@ -1,34 +1,26 @@
-"""Registry build: every application under a root in, a static registry out.
+"""Static registry build.
 
-A registry is a directory any static host can serve. The build writes
-two layers into it:
+Output:
 
     protocol   marigold-applications.json
                applications/<name>-<version>.tar.gz
     catalogue  applications/<name>/index.md and models.md
                _data/marigold.json
-               a site template: _config.yml, _layouts/, assets/, the
-               front page, llms.txt and sitemap.xml
+               site template: _config.yml, _layouts/, assets/, front
+               page, llms.txt and sitemap.xml
 
-The protocol is complete without Jekyll, and a loader reads only the
-protocol. The catalogue is Jekyll source: `jekyll build` renders it into
-_site/, beside copies of the protocol files. Absolute URLs are Jekyll's,
-from site.url and site.baseurl, set where the site is rendered.
+Installers read the protocol only. The catalogue is Jekyll source,
+rendered to _site/ with copies of the protocol files. Absolute URLs use
+Jekyll's site.url and site.baseurl.
 
-The site template is the package's own (cli/site) with an optional
-template directory laid over it: a file in the template replaces the
-default at the same path, and anything else is added. The template
-presents; the build supplies the data, in _data/marigold.json and each
-page's front matter. Commands shown to readers are part of that data.
+The default site template is cli/site. Files in an optional template
+directory replace or extend it.
 
-Every <root>/<name>/marigold.toml is published (discover), all under
-one version: the registry's tag, passed to the build. The
-registry's identity comes from marigold-registry.toml at the root
-(marigold.cli.registry_config). Everything else is derived from the archives:
-the build writes each archive, extracts it to a temporary directory,
-and takes the index entry, the README and the declared models from
-there. Nothing is maintained by hand, and nothing depends on a previous
-build: the same sources and template give the same registry.
+Every <root>/<name>/marigold.toml is published under one version, the
+registry's tag. Registry identity is read from marigold-registry.toml.
+All other data is derived from the archives, after writing and
+extracting each one. Builds are reproducible and independent of previous
+output.
 """
 
 import json
@@ -60,36 +52,29 @@ PROJECT_REPOSITORY = "https://github.com/bayinfosys/marigold"
 DATA_PATH = "_data/marigold.json"
 
 
-# Written into every build. A non-empty output directory is cleared only
-# when it holds this marker, so a build never empties a directory it did
-# not write. Jekyll skips dotfiles, so the marker stays out of _site.
+# Marks a directory as build output. Only marked directories are cleared.
+# Jekyll ignores dotfiles.
 MARKER = ".marigold-registry"
 
 # The default site template, shipped as package data.
 DEFAULT_SITE = files("marigold.cli").joinpath("site")
 
-# Paths the build writes. A site template containing one is an error:
-# it would replace generated content. _pages.yml is written by the
-# Pages workflow with the site's URL.
+# Generated paths. A site template must not contain them. _pages.yml is
+# written by the Pages workflow.
 GENERATED_PATHS = (INDEX_NAME, APPLICATIONS_SUBDIR, DATA_PATH, MARKER, "_pages.yml")
 
-# A template providing either replaces the default front page.
+# Either file in a template replaces the default front page.
 FRONT_PAGES = ("index.html", "index.md")
 
-# Commands shown to readers. Templates substitute %registry%, %name%,
-# %archive% and %archive_name%. The placeholders avoid braces: Liquid ends
-# a {{ }} tag at the first '}', even inside a quoted string.
+# Commands displayed on pages. Placeholders: %registry%, %name%, %archive%,
+# %archive_name%. Braces are avoided because Liquid would parse them.
 INSTALL_STEPS = [
     "marigold registry add %registry%",
     "marigold application install %name%",
 ]
 
 def _source_url(version: str) -> str:
-    """The marigold source this registry was built with.
-
-    A release has a tag, v<version>, so it links to the source at that
-    tag. A development build has none, so it links to the repository.
-    """
+    """Return the marigold source URL: the release tag, or the repository for development builds."""
     parsed = Version(version)
 
     if parsed.is_devrelease or parsed.local:
@@ -102,14 +87,10 @@ def _source_url(version: str) -> str:
 # ---------------------------------------------------------------------------
 
 def discover(root: Path, out: Path) -> list[Path]:
-    """Every application directory under root, sorted.
+    """Return the application directories under root, sorted.
 
-    Applications sit one level below the root: <root>/<name>/marigold.toml,
-    the files the shell pattern 'root/*/marigold.toml' matches. Hidden
-    directories and the output directory are skipped. A marigold.toml at
-    any other depth is an error, so a misplaced application fails the
-    build instead of going unpublished. A directory leaves the registry
-    when its marigold.toml does.
+    Matches <root>/<name>/marigold.toml. Hidden directories and the output
+    directory are skipped. A marigold.toml at another depth is an error.
     """
     root = root.resolve()
     out = out.resolve()
@@ -131,8 +112,7 @@ def discover(root: Path, out: Path) -> list[Path]:
         dirnames[:] = [d for d in dirnames if not skipped(current / d)]
 
         depth = len(current.relative_to(root).parts)
-        # depth 0 is the root, which holds marigold-registry.toml; a
-        # marigold.toml there would make the registry an application.
+        # Depth 0 is the registry root, which must not be an application.
         if APPLICATION_CONFIG_NAME in filenames and depth != 1:
             raise ValueError(
                 f"{current / APPLICATION_CONFIG_NAME}: applications sit one "
@@ -158,16 +138,15 @@ def build(
     front_page: Path | None = None,
     site: Path | None = None,
 ) -> tuple[dict, list[str]]:
-    """Build the registry under root into out. Returns (index, warnings).
+    """Build the registry under root into out. Return (index, warnings).
 
-    version is the registry's tag, such as v0.0.6: every application in
-    this build is published under it. title, description and urls are the registry's identity, from
-    marigold-registry.toml. front_page is Markdown for registry visitors,
-    shown on the front page above the usage. site is a template
-    directory laid over the default.
+    version       registry tag, applied to every application
+    title, description, urls
+                  registry identity, from marigold-registry.toml
+    front_page    Markdown shown above the usage section
+    site          template directory laid over the default
 
-    The index is written last, so a failed build leaves no index and the
-    directory is not a usable registry.
+    The index is written last, so a failed build is not a usable registry.
     """
     out = out.resolve()
     sources = discover(root, out)
@@ -227,11 +206,7 @@ def build(
 
 
 def _identities(sources: list[Path]) -> dict[str, Path]:
-    """name -> source, checked before anything is written.
-
-    Each application must declare a name. Two directories declaring one
-    name is an error, since one would overwrite the other's archive.
-    """
+    """Return {name: source}. Raise on a missing or duplicate name."""
     found: dict[str, Path] = {}
 
     for source in sources:
@@ -247,7 +222,7 @@ def _identities(sources: list[Path]) -> dict[str, Path]:
 
 
 def _prepare_output(out: Path) -> None:
-    """An empty output directory, or a previous build's, cleared."""
+    """Create the output directory, or clear a previous build."""
     if out.exists() and any(out.iterdir()):
         if not (out / MARKER).is_file():
             raise ValueError(
@@ -273,8 +248,7 @@ def _prepare_output(out: Path) -> None:
 # ---------------------------------------------------------------------------
 
 def _copy_tree(source, target: Path) -> None:
-    """Copy a directory tree from a Path or an importlib.resources
-    Traversable. Dotfiles and Jekyll output are not copied."""
+    """Copy a tree from a Path or Traversable. Skips dotfiles and Jekyll output."""
     target.mkdir(parents=True, exist_ok=True)
 
     for child in sorted(source.iterdir(), key=lambda c: c.name):
@@ -290,7 +264,7 @@ def _copy_tree(source, target: Path) -> None:
 
 
 def _write_template(out: Path, site: Path | None) -> None:
-    """The default site, with the given template laid over it."""
+    """Write the default site template, then the overriding template."""
     _copy_tree(DEFAULT_SITE, out)
 
     if site is None:
@@ -320,11 +294,10 @@ def _write_template(out: Path, site: Path | None) -> None:
 # ---------------------------------------------------------------------------
 
 def _read_archive(archive: Path) -> dict:
-    """What the index and the catalogue take from an archive.
+    """Read index and catalogue data from an archive.
 
-    The config, the README, the parsed models, the models.yaml text as
-    written and the manifest digest. Read from the extracted archive, so
-    every page and every entry describes what was published.
+    Returns config, README, parsed models, models.yaml text and manifest
+    digest, from the extracted archive.
     """
     with tempfile.TemporaryDirectory() as tmp:
         root = archives.extract_to(archive, Path(tmp))
@@ -352,11 +325,10 @@ def _read_archive(archive: Path) -> dict:
 
 
 def _entry(archive: Path, *, out: Path, config: ApplicationConfig, digest: str) -> dict:
-    """The index entry for one archive.
+    """Return the index entry of an archive.
 
-    sha256 is of the archive's bytes, checked before unpacking. digest
-    is of the application's manifest (marigold.cli.manifest), checked after: it
-    identifies the files, whatever the packaging.
+    sha256   checksum of the archive, verified before extraction
+    digest   manifest digest of the files, verified after extraction
     """
     return {
         "archive": archive.relative_to(out).as_posix(),
@@ -368,12 +340,12 @@ def _entry(archive: Path, *, out: Path, config: ApplicationConfig, digest: str) 
 
 
 def _versions(application: dict) -> list[tuple[str, dict]]:
-    """An application's versions in PEP 440 order."""
+    """Return an application's versions in PEP 440 order."""
     return sorted(application["versions"].items(), key=lambda item: Version(item[0]))
 
 
 def _check_consistency(out: Path, index: dict) -> None:
-    """Every archive the index names exists and has the recorded digest."""
+    """Verify that every indexed archive exists and matches its checksum."""
     for name, application in index["applications"].items():
         for version, entry in application["versions"].items():
             path = out / entry["archive"]
@@ -395,8 +367,7 @@ def _write_index(out: Path, index: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def _front_matter(fields: dict) -> str:
-    """YAML front matter. JSON scalars and lists are valid YAML, so
-    json.dumps quotes every value safely."""
+    """Return YAML front matter. Values are encoded as JSON, which is valid YAML."""
     lines = ["---"]
     lines += [f"{key}: {json.dumps(value)}" for key, value in fields.items()]
     lines += ["---", ""]
@@ -404,8 +375,7 @@ def _front_matter(fields: dict) -> str:
 
 
 def _raw(text: str) -> str:
-    """Content Liquid must leave alone: a README with '{{' in a code
-    block would otherwise be evaluated as a template."""
+    """Escape content from Liquid evaluation."""
     return "{% raw %}\n" + text + "\n{% endraw %}\n"
 
 
@@ -414,12 +384,7 @@ def _cell(text: str) -> str:
 
 
 def _without_title(readme: str) -> str:
-    """The README without a leading level-1 heading.
-
-    The page layout prints the application name as the title, so a
-    README opening with '# <name>' would print it twice. Only the first
-    non-blank line is considered; the archive's README is unchanged.
-    """
+    """Remove a leading level-1 heading. The page layout prints the title."""
     lines = readme.splitlines()
 
     for i, line in enumerate(lines):
@@ -433,13 +398,12 @@ def _without_title(readme: str) -> str:
 
 
 def _value(field) -> str:
-    """An enum's value, or the field as a string."""
+    """Return an enum's value, or the field as a string."""
     return str(getattr(field, "value", field) or "")
 
 
 def _models_markdown(models: list, model_files: dict[str, str]) -> str:
-    """The models page body: a table of parsed models, then each
-    declared models.yaml as written."""
+    """Return the models page body: model table and models.yaml text."""
     rows = [
         "| Model | Type | Provider | Input | Output |",
         "|---|---|---|---|---|",
@@ -474,11 +438,10 @@ def _write_application_pages(
     entry: dict,
     contents: dict,
 ) -> None:
-    """applications/<name>/index.md and models.md.
+    """Write applications/<name>/index.md and models.md.
 
-    'name' is a Jekyll built-in page variable (the source filename), so
-    the application's name goes under 'application'. 'root' is the path
-    from the page back to the registry root, for relative links.
+    The name is stored as 'application', since 'name' is reserved by Jekyll.
+    'root' is the relative path to the registry root.
     """
     directory = out / APPLICATIONS_SUBDIR / name
     directory.mkdir()
@@ -526,7 +489,7 @@ def _write_data(
     urls: dict[str, str],
     front_page: str | None,
 ) -> None:
-    """_data/marigold.json: everything a template reads as site.data.marigold."""
+    """Write _data/marigold.json, available to templates as site.data.marigold."""
     listing = []
 
     for name, application in sorted(index["applications"].items()):

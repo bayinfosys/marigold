@@ -1,8 +1,4 @@
-"""Instances: what a running application offers.
-
-Endpoint is what an application's code listens on. An application
-declares it in marigold.toml, as [application.endpoint].
-"""
+"""Application instances: endpoint declaration and host names."""
 
 import re
 
@@ -12,12 +8,11 @@ OPERATION_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
 
 class Endpoint(BaseModel):
-    """The HTTP API an instance serves.
+    """HTTP API of an application, declared in [application.endpoint].
 
-    port     the port the code listens on inside its container
-    openapi  the path of its OpenAPI document
-    tools    the operations offered as tools: every one when it is left
-             out, those listed when it is given, none when it is empty
+    port      container port
+    openapi   path of the OpenAPI document
+    tools     operations offered as tools. None: all. Empty: none
     """
 
     port: int = Field(ge=1, le=65535)
@@ -47,9 +42,9 @@ class Endpoint(BaseModel):
 
 
 def instance_host(name: str) -> str:
-    """The instance's host name on the marigold-applications network.
+    """Return an instance's host name on the marigold-applications network.
 
-    Every application's compose service is called 'executor', so that
-    name is shared; the executor compose file adds this one.
+    The compose service name 'executor' is shared by all applications, so the
+    executor compose file adds this alias.
     """
     return f"app-{name}"

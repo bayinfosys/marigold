@@ -1,12 +1,8 @@
-"""API catalogue routes: the model lists and one model's detail.
+"""Model catalogue: lists and model details.
 
-A model takes submissions at the address of its detail, as a POST; see
-inference.py.
-
-The detail adds to the catalogue entry what applies to the model and
-what has happened to it: its resolved settings, from the application
-and the host's [models], its last load, its recent lifecycle events,
-and a summary of all usage recorded for it.
+Details add resolved settings, last load, recent lifecycle events and a
+usage summary to the catalogue entry. Submissions use POST on the same
+address; see inference.py.
 """
 
 
@@ -28,16 +24,14 @@ router = APIRouter()
 # Events returned with a model's detail, newest first.
 RECENT_EVENTS = 50
 
-# The fields of an event returned with a model's detail.
+# Event fields included in model details.
 EVENT_FIELDS = {"timestamp", "event_type", "message_id", "payload"}
 
 
 def last_load(conn, table: str, model_hash: str) -> dict | None:
-    """The model's latest MODEL_LOADED or MODEL_LOAD_FAILED event, or None.
+    """Return the latest MODEL_LOADED or MODEL_LOAD_FAILED event, or None.
 
-    One query of its own, however many events have followed the load.
-    The sort key starts with the timestamp, so the event type cannot
-    narrow a dynawrap query; the filter is on the row's data.
+    Filters on row data: the sort key begins with the timestamp.
     """
     pk = WorkerEvent.format_key(WorkerEvent.pk_pattern, model_hash=model_hash)
 

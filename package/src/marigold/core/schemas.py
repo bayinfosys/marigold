@@ -1,9 +1,4 @@
-"""Request and response schemas for every model type, and the API's
-submission and polling envelopes.
-
-The handlers, the API routes and the usage code all import them from
-here, in the core layer, so none of them depends on another's package.
-"""
+"""Request and response schemas of every model type, and the submission and polling envelopes."""
 
 from datetime import datetime
 from typing import Any, Dict, Generic, List, Literal, Optional, TypeVar
@@ -23,10 +18,9 @@ T = TypeVar("T")
 #
 
 class ModelUsageStats(BaseModel):
-    """Timing and resource statistics for one inference request.
+    """Timing and resource statistics of one request.
 
-    Not all fields are relevant for all model types; token counts are zero
-    for image-in/image-out models.
+    Fields that do not apply to a model type are zero or null.
     """
 
     duration:     int = Field(..., description="total process duration in milliseconds")
@@ -47,21 +41,15 @@ class ModelUsageStats(BaseModel):
 
 
 class ModelResponse(BaseModel):
-    """Root base for all model responses.
-
-    Every response carries the model identifier and usage statistics.
-    Subclasses add fields appropriate to their output category.
-    """
+    """Base of all model responses: model identifier and usage."""
     model: str
     usage: ModelUsageStats
 
 
 class GenerativeResponse(ModelResponse):
-    """Base for responses from generative and transformative models.
+    """Base of generative responses: adds creation time and finish reason.
 
-    Adds a creation timestamp and a finish reason. All models that
-    produce content (text, audio, image, video, actions) use this base.
-    Embedding and evaluation responses use ModelResponse directly.
+    Embedding and evaluation responses use ModelResponse.
     """
     created: str = Field(
         default_factory=lambda: str(int(datetime.now().timestamp()))
@@ -75,9 +63,9 @@ class GenerativeResponse(ModelResponse):
 
 
 class SubmissionResponse(BaseModel):
-    """Returned by all POST submission endpoints.
+    """Response to a submission.
 
-    When status is present, a cached result was found and no job was queued.
+    status is present when a stored result exists and no job was queued.
     """
 
     message_id: str
@@ -86,15 +74,13 @@ class SubmissionResponse(BaseModel):
 
 
 class PollResponse(BaseModel, Generic[T]):
-    """Returned by GET /outputs/{message_id}.
+    """Response of GET /outputs/{message_id}.
 
-    The HTTP status describes the poll, not the job: 202 while pending,
-    200 once terminal, 404 for an unknown message_id. A job that failed
-    is a successful poll, so it returns 200 with status="error".
+    HTTP status: 202 pending, 200 complete or failed, 404 unknown.
 
-    status is one of: queued, processing, complete, error.
-    result is present only when status is complete or error.
-    code is present only when status is error.
+    status   queued, processing, complete or error
+    result   present when status is complete or error
+    code     present when status is error
     """
 
     status: str
@@ -141,7 +127,7 @@ class EncryptionParams(BaseModel):
 
 
 class ModelRequest(BaseModel):
-    """Common fields present on every model request."""
+    """Fields common to all model requests."""
 
     model: Optional[str] = Field(
         None,
@@ -169,7 +155,7 @@ class ModelRequest(BaseModel):
 
 
 class EmbedRequest(ModelRequest):
-    """Base for all embedding requests."""
+    """Base of embedding requests."""
 
     input: str = Field(..., description="content to embed")
     quantization: EmbeddingQuantization = Field(
@@ -200,8 +186,7 @@ EmbedTextResponse = EmbeddingResponse
 
 
 class ResponseFormat(BaseModel):
-    """Requested shape of the reply. Checked after generation, never
-    enforced during it: see models/instruct.py."""
+    """Required reply format. Validated after generation; see models/instruct.py."""
 
     type: Literal["text", "json_object", "json_schema"] = "text"
     json_schema: Optional[Dict[str, Any]] = Field(
@@ -386,22 +371,21 @@ class ImageTextEvalRequest(ModelRequest):
 
 
 class EvalScore(BaseModel):
-    """One scored item from a text, image, or image-text evaluation.
+    """One score of a text, image or image-text evaluation.
 
-    For sequence classification models (sentiment, toxicity, topic):
-        label  -- the class label, e.g. "POSITIVE", "toxic"
-        score  -- probability, 0.0 to 1.0
+    Sequence classification (sentiment, toxicity, topic):
+        label         class label, e.g. "POSITIVE"
+        score         probability, 0.0 to 1.0
 
-    For token classification models (NER, PII detection):
-        entity_group -- entity type, e.g. "PER", "private_email"
-        score        -- confidence, 0.0 to 1.0
-        word         -- the matched text span
-        start        -- character offset of span start
-        end          -- character offset of span end
+    Token classification (NER, PII detection):
+        entity_group  entity type, e.g. "PER"
+        score         confidence, 0.0 to 1.0
+        word          matched text
+        start, end    character offsets
 
-    For image and image-text evaluation (CLIP-based):
-        label  -- the evaluated property, e.g. "aesthetic", "alignment"
-        score  -- normalised score, 0.0 to 1.0
+    Image and image-text evaluation (CLIP):
+        label         evaluated property, e.g. "aesthetic"
+        score         normalised score, 0.0 to 1.0
     """
     label:        Optional[str] = None
     score:        float
@@ -584,11 +568,10 @@ class ASRRequest(ModelRequest):
 
 
 class ASRSegment(BaseModel):
-    """One time-aligned segment from a transcription.
+    """One time-aligned transcription segment.
 
-    start and end are in seconds from the beginning of the audio.
-    confidence is a normalised score in the range 0.0 to 1.0 where
-    available; None when the model does not produce per-segment confidence.
+    start, end   seconds from the beginning of the audio
+    confidence   0.0 to 1.0, or None if the model does not report it
     """
 
     id: int
@@ -613,18 +596,14 @@ class ASRResponse(GenerativeResponse):
 
 
 class VideoKeyframe(BaseModel):
-    """One image anchor in a video generation sequence.
+    """One conditioning image of a video request.
 
-    image is a base64-encoded RGB image.
+    image       base64-encoded RGB image
+    timestamp   seconds from the start of the video. None distributes
+                keyframes uniformly over the duration
 
-    timestamp is the position of this frame in seconds from the start of
-    the output video. When None, the handler distributes keyframes at
-    uniform intervals across the requested duration. At least one keyframe
-    at timestamp=0.0 (or with timestamp=None) is required to establish
-    the starting frame.
-
-    Models that do not support multi-keyframe conditioning use keyframes[0]
-    as the single conditioning image and ignore the rest.
+    The first frame is required: timestamp 0.0 or None. Models without
+    multi-keyframe support use keyframes[0] only.
     """
     image: str = Field(..., description="base64 encoded RGB image")
     timestamp: Optional[float] = Field(

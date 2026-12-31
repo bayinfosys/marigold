@@ -1,12 +1,9 @@
-"""What each model type is to a client: its request, response and outputs.
+"""Client interface of each model type: request, response and outputs.
 
-One table, read by the API, which takes submissions for each entry at
-/models/{model_type}/{model_name}, and by the handler registry, which
-adds the loader and the handler class.
-Declaring a type here is what serves it.
+The API registers a submission route per entry. The handler registry adds
+the loader and handler class.
 
-Two model types have no entry because no handler runs them:
-image-similarity and img23d.
+image-similarity and img23d have no handler and no entry.
 """
 
 from dataclasses import dataclass
@@ -18,11 +15,10 @@ from marigold.core.models import HttpRequest, HttpResponse
 
 @dataclass(frozen=True)
 class OutputField:
-    """Declares one binary output of a model type.
+    """A binary output of a model type.
 
-    name      field identifier, used in the output key and the API
-              retrieval path
-    mimetype  determines the storage backend, through OutputMimeType.storage
+    name       field identifier, used in the output key and URL
+    mimetype   content type; determines storage
     """
 
     name: str
@@ -31,11 +27,7 @@ class OutputField:
 
 @dataclass(frozen=True)
 class ModelTypeSpec:
-    """One model type.
-
-    served is False for a type that has a handler and takes no
-    submissions from clients.
-    """
+    """A model type. served is False for types without a public submission route."""
 
     description: str
     request_model: type
@@ -125,8 +117,8 @@ MODEL_TYPES: dict[ModelType, ModelTypeSpec] = {
         "submit a robot observation for an action",
         schemas.Obs2ActRequest, schemas.Obs2ActResponse,
     ),
-    # Served, this would have the worker fetch any address a client names,
-    # from inside the platform's own network.
+    # Not served: it would allow clients to request arbitrary addresses from
+    # the platform's network.
     ModelType.HTTP: ModelTypeSpec(
         "send a request to an HTTP API",
         HttpRequest, HttpResponse, served=False,

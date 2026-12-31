@@ -1,29 +1,24 @@
-"""
-cache_cli.py -- the cache container's entrypoint.
+"""Cache container entry point.
 
-Runs inside the cache image, on the core network, with the model cache
-mounted read-write and the cache's applications directory mounted
-read-only. It is the only component that writes the model catalogue,
-and the only one that creates the platform's tables.
+Runs on the core network with the model cache mounted read-write and the
+applications directory read-only. The only component that writes the
+model catalogue.
 
 Commands:
-    populate        Create the platform tables; register the installed
-                    applications; cache and register one's models.
-    inspect-cache   Report cache state against an application's models.yaml.
-    validate        Validate an application's models.yaml against the schema.
+    populate        Create the platform tables, register installed
+                    applications, download and register an application's
+                    models.
+    inspect-cache   Compare the cache with an application's models.yaml.
+    validate        Validate an application's models.yaml.
 
-Applications, not paths:
-    Every command takes --application, a directory holding marigold.toml
-    and the models.yaml files it names. The marigold CLI installs
-    applications into the cache and passes the path of one; nothing here
-    globs a catalogue out of the environment, and nothing here reads the
-    host's configuration.
+--application is a directory with marigold.toml and the models.yaml files
+it names. Installed applications are registered by the marigold CLI.
 
-Environment (set by docker-compose.core.yaml):
+Environment (docker-compose.core.yaml):
     CACHE_DIR                       model cache root (default: /models)
     MARIGOLD_DATABASE_URL           platform database DSN (populate)
     MARIGOLD_MODEL_CATALOGUE_TABLE  catalogue table name
-    HF_TOKEN                        HuggingFace token for gated models
+    HF_TOKEN                        Hugging Face token for gated models
     LOG_LEVEL                       logging verbosity (default: INFO)
 
 Examples:
@@ -71,10 +66,7 @@ logging.getLogger("huggingface_hub.utils").setLevel(logging.WARNING)
 
 
 class CliError(Exception):
-    """Raised at the point of failure inside any command function.
-
-    Caught once in main(), which logs the message and exits non-zero.
-    """
+    """Command failure. Logged by main(), which exits with an error status."""
 
     pass
 
@@ -86,10 +78,8 @@ CommandResult = tuple[dict, bool]
 # Platform tables
 # ---------------------------------------------------------------------------
 
-# Created here and nowhere else: this container runs before anything is
-# served, on every platform start, so it is the one place table
-# creation can live without a startup race between the API and the
-# worker.
+# Platform tables. Created before other services start, which avoids a race
+# between the API and the worker.
 PLATFORM_TABLES = {
     "MARIGOLD_MODEL_CATALOGUE_TABLE": "model_catalogue",
     "MARIGOLD_RESULTS_TABLE": "results",
@@ -113,7 +103,7 @@ APPLICATIONS_DIR = Path("/applications")
 INSTALLED_INDEX = "installed.json"
 EXTRACTED = "_src"
 
-# Earlier section names in an application config, and what to do instead.
+# Renamed sections and their replacements.
 RENAMED_SECTIONS = {
     "package": "rename [package] to [application]",
     "deployment": "[deployment] is no longer read; use [application]",
@@ -121,7 +111,7 @@ RENAMED_SECTIONS = {
 
 
 def _application_config(application_path: Path) -> dict:
-    """An application's marigold.toml, as it is written."""
+    """Return the parsed marigold.toml of an application."""
     config_path = application_path / "marigold.toml"
 
     if not config_path.exists():
@@ -141,12 +131,10 @@ def _application_config(application_path: Path) -> dict:
 
 
 def installed_applications(directory: Path) -> list[ApplicationCatalogueItem]:
-    """The catalogue entry of every installed application.
+    """Return the catalogue entries of installed applications.
 
-    Read from the installed index the CLI keeps. Its paths are the
-    host's; the part after the extracted trees' directory is the same
-    here. An application that cannot be read is logged and left out, so
-    it does not hide the others.
+    Reads the installed index and maps its host paths to container paths.
+    Applications that cannot be read are logged and skipped.
     """
     index = directory / INSTALLED_INDEX
 
@@ -174,12 +162,7 @@ def installed_applications(directory: Path) -> list[ApplicationCatalogueItem]:
 
 
 def _application_models(application_path: Path) -> list[ModelCatalogueItem]:
-    """The catalogue an application declares, read from the application itself.
-
-    The application is mounted read-only from the cache, so this
-    container reads marigold.toml and the models.yaml files it names
-    under [application].
-    """
+    """Return the catalogue items declared by an application's models.yaml files."""
     config = _application_config(application_path)
 
     names = config.get("application", {}).get("models_yaml", ["models.yaml"])
@@ -197,11 +180,9 @@ def _application_models(application_path: Path) -> list[ModelCatalogueItem]:
 
 @dataclass
 class ModelCatalogueContext:
-    """The models an application declares, and where the cache is.
+    """An application's declared models and the cache location.
 
-    Without an application the catalogue is empty, which is a valid
-    state: populate still creates the platform tables, and inspect-cache
-    still reports what is on disk.
+    The catalogue is empty when no application is given.
     """
 
     models: list[ModelCatalogueItem]
@@ -216,7 +197,7 @@ class ModelCatalogueContext:
         if application is None:
             return cls(models=[], cache_path=cache_path)
 
-        # An added file replaces the application's entry for the same model.
+        # Added files override the application's entries.
         models = {
             (item.type, item.name): item
             for item in _application_models(Path(application)) + load_catalogue_from_yaml(added or [])
@@ -230,10 +211,10 @@ class ModelCatalogueContext:
 
 
 def validate_models(application: Optional[str] = None) -> CommandResult:
-    """Validate an application's models.yaml against the live catalogue
-    schema (ModelCatalogueItem) and check for duplicate (name, type)
-    pairs. Cheap and side-effect-free -- unlike populate, this never
-    touches HuggingFace or the database.
+    """Validate an application's models.yaml.
+
+    Checks the schema and duplicate (name, type) pairs. Requires no network
+    or database.
     """
     try:
         ctx = ModelCatalogueContext.load(application)
@@ -257,11 +238,10 @@ def validate_models(application: Optional[str] = None) -> CommandResult:
 
 
 def download_model(item: ModelCatalogueItem, cache_path: Path, hf_token: str) -> bool:
-    """Put one model's weights in the cache. True when they are there.
+    """Download a model unless it is complete in the cache.
 
-    A model already complete in the cache is left alone. Provider
-    failures are logged and reported as False: one model failing is
-    survivable, so the caller decides what that means.
+    Returns True if the model is available. Provider errors are logged and
+    return False.
     """
     from marigold.tools.model_cache_shared import get_provider
 
@@ -275,10 +255,9 @@ def download_model(item: ModelCatalogueItem, cache_path: Path, hf_token: str) ->
 
 
 def _prune_undeclared(items: list[ModelCatalogueItem], cache_path: Path) -> list[str]:
-    """Remove cached models this application does not declare.
+    """Remove cached models that the application does not declare.
 
-    Refuses on an empty declared set: pruning against nothing would
-    empty a cache whose purpose is outliving any one application.
+    Raises if the application declares no models.
     """
     if not items:
         raise CliError("refusing to prune with no models declared")
@@ -300,16 +279,11 @@ def _prune_undeclared(items: list[ModelCatalogueItem], cache_path: Path) -> list
 def populate(
     application: Optional[str] = None, prune: bool = False, added: Optional[list[str]] = None
 ) -> CommandResult:
-    """Create the platform tables, register the installed applications,
-    then cache and register one application's models.
+    """Create tables, register applications, download and register models.
 
-    Each model is registered as its weights are confirmed present, so
-    the catalogue fills during a long download and holds only models
-    that are in the cache. A model that fails to download gets no row
-    and is listed under errors; that is survivable, so this succeeds.
-
-    Without an application no models are cached, which is what the copy
-    started by `docker compose up` does.
+    Each model is registered after its download completes. Failed downloads
+    are listed under errors and do not fail the command. Without an
+    application, no models are downloaded.
     """
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend
@@ -370,10 +344,9 @@ def populate(
 
 
 def inspect_cache(as_json: bool, application: Optional[str] = None) -> CommandResult:
-    """Report cache state against the models an application declares.
+    """Compare the cache with an application's declared models.
 
-    Without an application everything on disk is UNDECLARED, which
-    makes this a plain listing of the cache rather than a comparison.
+    Without an application, lists every cached model as UNDECLARED.
     """
     from marigold.tools.model_cache_shared import inspect_to_dict, run_inspect
 

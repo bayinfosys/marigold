@@ -1,29 +1,15 @@
 """Image-to-video generation.
 
-Takes one or more image keyframes and returns a generated video written to the output store.
+Takes one or more keyframes and returns an MP4 video.
 
-Keyframe handling by model capability:
+The keyframe_mode setting in models.yaml selects the conditioning:
 
-  Single conditioning image (SVD, CogVideoX-I2V, Wan2.1-I2V):
-    Uses keyframes[0].image. Additional keyframes are logged and ignored.
+    single       (default) keyframes[0] only. Others are ignored
+    start_end    keyframes[0] and keyframes[-1]. Others are ignored
+    multi        all keyframes, with timestamps converted to frame
+                 indices at the requested fps
 
-  Start/end frame conditioning (CogVideoX-Fun, Wan2.1-Fun):
-    Uses keyframes[0] as the first frame and keyframes[-1] as the last.
-    The pipeline interpolates the intervening frames. Intermediate
-    keyframes between the two endpoints are ignored for these models.
-
-  Multi-reference conditioning (DynamiCrafter):
-    All keyframes are passed to the pipeline. Timestamps are converted
-    to frame indices using the requested fps.
-
-The appropriate path is selected at runtime by keyframe_mode in the
-model's settings in models.yaml:
-
-    keyframe_mode: single       (default)
-    keyframe_mode: start_end
-    keyframe_mode: multi
-
-Compatible models (non-exhaustive):
+Compatible models include:
     stabilityai/stable-video-diffusion-img2vid-xt   keyframe_mode: single
     THUDM/CogVideoX-5b-I2V                          keyframe_mode: single
     Wan-AI/Wan2.1-I2V-14B                           keyframe_mode: single
@@ -55,7 +41,7 @@ _VALID_KEYFRAME_MODES = {"single", "start_end", "multi"}
 
 
 def load_img2vid(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-video via diffusers DiffusionPipeline."""
+    """Load an image-to-video pipeline."""
     return load_diffusion_pipeline(modelname, cache_dir)
 
 
@@ -68,13 +54,10 @@ def _decode_keyframe(kf: VideoKeyframe) -> Image.Image:
 
 
 def _resolve_timestamps(keyframes: list, num_frames: int, fps: int) -> list:
-    """Return a list of (PIL.Image, frame_index) pairs.
+    """Return (PIL.Image, frame index) pairs.
 
-    When all timestamps are None, keyframes are distributed uniformly
-    across the frame range. When timestamps are provided, they are
-    converted to frame indices by multiplying by fps and rounding.
-
-    Frame indices are clamped to [0, num_frames - 1].
+    Without timestamps, keyframes are distributed uniformly. Indices are
+    limited to [0, num_frames - 1].
     """
     n     = len(keyframes)
     pairs = []

@@ -1,7 +1,4 @@
-"""HTTP handler
-
-Handles HTTP requests to APIs and whatnot
-"""
+"""HTTP requests to external APIs."""
 import httpx
 from marigold.models.standard_loader import ModelLoaderResult
 from marigold.core.enums import ModelType
@@ -17,9 +14,10 @@ def load_http(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderRes
 class HttpHandler(BaseModelHandler):
 
     def _run(self, user_id: str, message_id: str, request: HttpRequest) -> HttpResponse:
-        """send a request to the endpoint and return the response
-        TODO: add a HttpRequest.to_request() method which creates a prepared message (as in request lib)
-        TODO: ensure the `content-type` header is set appropriately for POST body contents(should we?)
+        """Send the request and return the response.
+
+        TODO: add HttpRequest.to_request() to build a prepared request.
+        TODO: set the Content-Type header for POST bodies.
         """
         with httpx.Client(timeout=request.timeout) as client:
             response = client.request(

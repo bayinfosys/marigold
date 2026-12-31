@@ -1,6 +1,4 @@
-"""Text embedding models.
-
-Encodes a text string into a fixed-size vector.
+"""Text embedding.
 
 Compatible models:
     sentence-transformers/paraphrase-multilingual-mpnet-base-v2
@@ -28,11 +26,7 @@ EmbedTextResponse = EmbeddingResponse
 
 
 def load_text_embedding(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-vector embedding via sentence-transformers.
-
-    The SentenceTransformer handles pooling internally. The tokenizer is
-    loaded separately and stored as processor for token-counting only.
-    """
+    """Load a sentence-transformers model. The tokenizer is used for token counts only."""
     from sentence_transformers import SentenceTransformer as ST
     from transformers import AutoTokenizer
 

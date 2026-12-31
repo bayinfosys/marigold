@@ -1,10 +1,4 @@
-"""Usage tracking and metrics.
-
-record_usage() is the single call site for all handler modules. It
-builds a ModelUsageStats, writes to the usage table, and returns the
-stats for inclusion in the handler response. model_usage_summary()
-reads back every row recorded for one model.
-"""
+"""Usage records: creation, storage and per-model summaries."""
 
 import logging
 import math
@@ -22,15 +16,7 @@ _dynawrap = None
 
 
 def _get_backend():
-    """Lazily connect on first use.
-
-    Deliberately not connected at import time: usage.py is imported by
-    every handler module, which means it is also imported during
-    cache-init's marigold.models.load_all() call -- before Postgres exists in
-    the compose startup order. write_usage() is never actually called
-    from that path, so the connection only needs to succeed once a
-    real inference request needs to record usage.
-    """
+    """Return the database backend. Connects on first use, since this module is imported without a database."""
     global _dynawrap
     if _dynawrap is None:
         conn = get_database_connection()
@@ -49,9 +35,10 @@ def build_usage(
     load_time_ms: int = 0,
     model_size_bytes: int = 0,
 ) -> ModelUsageStats:
-    """Model-level usage facts only. System-level facts (VRAM, power,
-    process memory, CPU offload) are filled in by the caller after
-    this returns -- see PowerSampler.as_usage_fields()."""
+    """Return the model-level usage statistics of a request.
+
+    System-level fields are added by PowerSampler.as_usage_fields().
+    """
     return ModelUsageStats(
         duration=int(duration * 1000),
         inference=int(inference * 1000),
@@ -63,7 +50,7 @@ def build_usage(
 
 
 def write_usage(item: UsageItem) -> None:
-    """The save half of what record_usage() used to do in one step."""
+    """Store a usage record."""
     update_metrics(item)
 
 
@@ -79,10 +66,10 @@ def update_metrics(item: UsageItem):
 
 
 def summarise_usage(stats: list[ModelUsageStats]) -> dict:
-    """Totals, percentiles, means and peaks over a model's usage rows.
+    """Return totals, percentiles, means and peaks of usage records.
 
-    Percentiles are nearest-rank over each request's total duration.
-    Power is the mean of each request's mean draw, and the highest peak.
+    Percentiles are nearest-rank, over total request duration. Power is the
+    mean of request means, and the highest peak.
     """
     if not stats:
         return {"requests": 0}
@@ -105,10 +92,9 @@ def summarise_usage(stats: list[ModelUsageStats]) -> dict:
 
 
 def model_usage_summary(conn, table: str, model_type: str, model_name: str) -> dict:
-    """Summarise every usage row recorded for one model.
+    """Summarise all usage records of a model.
 
-    Usage rows are keyed by user, so a model's rows are found by their
-    operation, which reads the whole table: suited to one host's usage.
+    Scans the whole usage table: records are keyed by user.
     """
     operation = "%s/%s" % (model_type, model_name)
 

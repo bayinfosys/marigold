@@ -1,8 +1,7 @@
-"""Submission: POST /models/{model_type}/{model_name}.
+"""Job submission: POST /models/{model_type}/{model_name}.
 
-A model is read about and sent work at one address. One route is made
-per model type that MODEL_TYPES serves, so the published schema gives
-the body each type takes.
+One route is registered per model type in MODEL_TYPES, so that the
+published schema describes each request body.
 """
 
 from fastapi import APIRouter, Request, Security
@@ -18,8 +17,7 @@ router = APIRouter()
 
 
 def _submit(state, user_id: str, model_type: ModelType, model_name: str, body: dict) -> JSONResponse:
-    """Queue a request. The body carries the model's name from here on,
-    since it is part of the content hash that identifies the output."""
+    """Queue a request. The model name is added to the body, which determines the message ID."""
     model_name = model_name.lower()
 
     if body["model"] not in (None, model_name):
@@ -59,7 +57,7 @@ def _add_route(model_type: ModelType, spec: ModelTypeSpec) -> None:
         return _submit(request.app.state, user.id, model_type, model_name, body.model_dump())
 
     router.add_api_route(
-        # A model's name holds slashes, so it ends the path.
+        # Last path parameter: model names contain slashes.
         f"/models/{model_type.value}/{{model_name:path}}",
         submit,
         methods=["POST"],

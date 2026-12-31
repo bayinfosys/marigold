@@ -1,17 +1,14 @@
-"""Application routes: what is installed here, and the way to it.
+"""Installed applications and request forwarding.
 
-The application catalogue says what is installed and what each
-application serves; the cache container writes it. Nothing records an
-application starting or stopping. Its status is what can be seen, as
-the question is asked, on the applications network, which the API
-shares with every instance.
+GET /apps lists the application catalogue, written by the cache
+container. Status is determined per request on the applications network.
 
-/apps/<name>/api/... is forwarded to the instance's endpoint, and
-/apps/<name>/ to the endpoint's root, for an application with a web page.
-Requests and responses pass through as streams, unread, with the application's
-own status codes and headers. This is for quick answers: an application
-silent for ANSWER_TIMEOUT is given up on, and long work belongs in the
-queue, as model jobs do.
+    /apps/<name>/api/...   forwarded to the application's endpoint
+    /apps/<name>/          forwarded to the endpoint's root (web page)
+
+Requests and responses are streamed, with the application's status codes
+and headers. Forwarding fails when the application is silent for
+ANSWER_TIMEOUT seconds; submit long work as jobs.
 """
 
 import asyncio
@@ -36,38 +33,36 @@ router = APIRouter()
 
 FORWARDED_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
-# Headers about one connection, which a proxy does not pass on (RFC
-# 9110, 7.6.1), with those a Connection header names.
+# Hop-by-hop headers (RFC 9110, 7.6.1). Not forwarded, nor are those named
+# by a Connection header.
 HOP_BY_HOP = {
     b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization",
     b"proxy-connection", b"te", b"trailer", b"transfer-encoding", b"upgrade",
 }
 
-# How many applications a request has been through. The platform adds one
-# as it hands a request to an application, and an application that calls
-# another passes the header on, so a loop between them ends.
+# Hop count, for loop detection. Incremented on each forward; applications
+# pass it on when calling other applications.
 HOPS_HEADER = "x-marigold-hops"
 MAX_HOPS = 4
 
-# Response headers the API's own server writes.
+# Response headers set by the API server.
 SERVER_WRITTEN = {b"date", b"server"}
 
-# Seconds allowed for each step of a status check. Both are local, and
-# a host with no DNS server of its own must not hold the answer up.
+# Timeout for name resolution and for connection in a status check, in
+# seconds.
 STATUS_TIMEOUT = 2
 
-# Seconds a forwarded request waits for the application to say anything:
-# the start of its answer, or the next part of one.
+# Timeout for a forwarded request, in seconds: to the start of the response
+# and between chunks.
 ANSWER_TIMEOUT = 30
 
 
 async def application_status(item: ApplicationCatalogueItem) -> str:
-    """running, stopped, or unavailable.
+    """Return running, stopped or unavailable.
 
-    Docker resolves an instance's name only while its container runs, so
-    an application that was never started is stopped.
-    An instance with an endpoint is running once its port accepts a
-    connection, and unavailable until then.
+    stopped       the instance name does not resolve: no container runs
+    unavailable   the container runs and its port refuses connections
+    running       the port accepts connections, or no endpoint is declared
     """
     host = instance_host(item.name)
     port = item.endpoint.port if item.endpoint else None
@@ -115,11 +110,7 @@ async def application_list(request: Request, user=Security(apikey_auth)):
 
 
 def instances_client() -> httpx.AsyncClient:
-    """The client requests are forwarded with.
-
-    Proxy settings in the environment are for the internet, so they are
-    left out.
-    """
+    """Return the client for forwarded requests. Ignores proxy environment variables."""
     return httpx.AsyncClient(
         timeout=httpx.Timeout(ANSWER_TIMEOUT, connect=5),
         limits=httpx.Limits(max_connections=None),
@@ -128,7 +119,7 @@ def instances_client() -> httpx.AsyncClient:
 
 
 def _end_to_end(headers) -> list[tuple[bytes, bytes]]:
-    """The headers a proxy passes on, repeated ones included."""
+    """Return the end-to-end headers, including repeated ones."""
     headers = [(name.lower(), value) for name, value in headers]
     dropped = set(HOP_BY_HOP)
 
@@ -140,7 +131,7 @@ def _end_to_end(headers) -> list[tuple[bytes, bytes]]:
 
 
 def next_hop(headers) -> int:
-    """This request's hop count with one added. An unreadable one is 0."""
+    """Return the request's hop count plus one. Invalid values count as 0."""
     value = headers.get(HOPS_HEADER, "0")
     return (int(value) if value.isascii() and value.isdigit() else 0) + 1
 
@@ -153,28 +144,28 @@ def _error(status_code: int, message: str) -> JSONResponse:
 
 @router.api_route("/apps/{name}", methods=["GET", "HEAD"], include_in_schema=False)
 async def page_without_slash(name: str):
-    # Relative, so that it holds behind any proxy. The slash is what makes
-    # the page's own relative addresses start at /apps/<name>/.
+    # Relative redirect, valid behind a proxy. The trailing slash is required
+    # for relative links in the page.
     return RedirectResponse(f"{quote(name, safe='')}/")
 
 
 @router.api_route("/apps/{name}/", methods=["GET", "HEAD"], include_in_schema=False)
 async def page(request: Request, name: str, user=Security(apikey_auth)):
-    """An application's web page: what its endpoint serves at /."""
+    """Forward to the application's web page."""
     return await pass_on(request, name, b"/")
 
 
 @router.api_route("/apps/{name}/api", methods=FORWARDED_METHODS, include_in_schema=False)
 @router.api_route("/apps/{name}/api/{path:path}", methods=FORWARDED_METHODS, include_in_schema=False)
 async def forward(request: Request, name: str, user=Security(apikey_auth)):
-    # The path as sent, so that an encoded '/' stays encoded:
-    # '', 'apps', name, 'api', and the rest when there is any.
+    # Use the raw path to preserve an encoded '/'. Segments: '', 'apps',
+    # name, 'api', rest.
     rest = request.scope["raw_path"].split(b"/", 4)[4:]
     return await pass_on(request, name, b"/" + b"".join(rest))
 
 
 async def pass_on(request: Request, name: str, target: bytes):
-    """The application's answer to a request for target, a path of its own."""
+    """Forward a request to a path of the application and return its response."""
     item = get_application(
         request.app.state.table_backend, request.app.state.applications_table, name
     )
@@ -203,7 +194,7 @@ async def pass_on(request: Request, name: str, target: bytes):
     has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
 
     try:
-        # Built directly: the client would add headers of its own.
+        # Built directly to avoid the client's default headers.
         upstream = await request.app.state.instances_client.send(
             httpx.Request(
                 request.method,

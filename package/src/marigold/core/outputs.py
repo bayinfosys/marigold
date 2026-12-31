@@ -1,14 +1,8 @@
-"""Output persistence and binary I/O utilities.
+"""Binary output storage and media conversion.
 
-Writes binary inference outputs to the object store (marigold.core.storage), and
-provides shared utilities for:
-    - image decoding and encoding
-    - binary input handling (base64)
-    - video frame extraction
-    - MP4 encoding
-
-Inputs are base64 only. The worker makes no outbound calls, so no
-input is fetched from a URL.
+Stores binary outputs in the object store (marigold.core.storage).
+Decodes base64 inputs and converts images and video frames. Inputs are
+never fetched from a URL.
 """
 
 import base64
@@ -24,8 +18,7 @@ from marigold.core.storage import get_storage
 
 logger = logging.getLogger(__name__)
 
-# Maximum frames read from disk before uniform sampling is applied.
-# Prevents exhausting memory on long videos before the sample is taken.
+# Maximum number of frames read before sampling. Limits memory use.
 _VIDEO_READ_CAP = 512
 
 
@@ -35,10 +28,7 @@ _VIDEO_READ_CAP = 512
 
 
 def decode_image(b64_str: str):
-    """Decode a base64 image string to a PIL Image.
-
-    Accepts raw base64 or a data-URI prefix (data:image/jpeg;base64,...).
-    """
+    """Decode a base64 image, with or without a data-URI prefix, to a PIL Image."""
     from PIL import Image
 
     if b64_str.startswith("data:"):
@@ -60,13 +50,7 @@ def image_to_png_bytes(image) -> bytes:
 
 
 def decode_binary_input(input_str: str) -> bytes:
-    """Decode a base64 string to raw bytes.
-
-    The standard input decoder for handlers that accept audio, video or
-    other binary content.
-
-    Raises ValueError on invalid base64.
-    """
+    """Decode a base64 string to bytes. Raises ValueError if invalid."""
     try:
         return base64.b64decode(input_str)
     except Exception as e:
@@ -79,17 +63,11 @@ def decode_binary_input(input_str: str) -> bytes:
 
 
 def decode_video_frames(input_str: str, max_frames: int) -> list:
-    """Decode a base64 video input to a list of PIL Images.
+    """Decode a base64 video to a list of PIL Images.
 
-    Writes content to a temporary file, reads up to _VIDEO_READ_CAP frames
-    sequentially, then samples max_frames uniformly from the collected pool.
-    The temporary file is removed before returning.
-
-    Uses imageio for frame reading. Requires imageio and imageio-ffmpeg to
-    be installed; these are lazy-imported to avoid adding them as hard
-    dependencies for callers that do not process video.
-
-    Raises ValueError if no frames could be read or if the input is invalid.
+    Reads up to _VIDEO_READ_CAP frames and samples max_frames of them
+    uniformly. Requires imageio and imageio-ffmpeg. Raises ValueError if the
+    input is invalid or has no readable frames.
     """
     import imageio
     from PIL import Image
@@ -130,16 +108,10 @@ def decode_video_frames(input_str: str, max_frames: int) -> list:
 
 
 def frames_to_mp4_bytes(frames: list, fps: int) -> bytes:
-    """Encode a list of PIL Images to MP4 bytes via imageio-ffmpeg.
+    """Encode PIL Images as MP4 (libx264, CRF 18, yuv420p).
 
-    Dimensions are rounded down to the nearest even number before encoding.
-    H.264 requires even dimensions; odd-sized frames from some models would
-    cause an ffmpeg error without this adjustment.
-
-    Uses libx264, CRF 18 (visually lossless for most content), yuv420p for
-    broad player compatibility.
-
-    Requires imageio and imageio-ffmpeg; lazy-imported.
+    Dimensions are rounded down to even numbers, as H.264 requires. Requires
+    imageio and imageio-ffmpeg.
     """
     import imageio
     import numpy as np
@@ -179,7 +151,7 @@ def frames_to_mp4_bytes(frames: list, fps: int) -> bytes:
 
 
 def output_key(message_id: str, model_type: ModelType, field_name: str, mimetype: str) -> str:
-    """outputs/{model_type}/{message_id}_{field_name}.{ext}"""
+    """Return the object key: outputs/{model_type}/{message_id}_{field_name}.{ext}."""
     ext = OutputMimeType(mimetype).extension
     clean_id = message_id.removeprefix("API#")
     return "outputs/%s/%s_%s.%s" % (model_type.value, clean_id, field_name, ext)
@@ -192,14 +164,10 @@ def write_binary_output(
     data: bytes,
     mimetype: str,
 ) -> OutputReference:
-    """Write binary model output to the object store and return its reference.
+    """Store a binary output. Return an OutputReference.
 
-    The reference carries the key, mimetype, size and sha256. It is
-    stored with the result, and the API's output route reads it to serve
-    the bytes.
-
-    Raises StorageError if the write fails: a result that references an
-    object which was never stored is a failed request, not a degraded one.
+    The reference contains key, MIME type, size and sha256. Raises
+    StorageError on failure, which fails the request.
     """
     key = output_key(message_id, model_type, field_name, mimetype)
     saved = get_storage().save(key, data, mimetype)

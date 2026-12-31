@@ -1,18 +1,14 @@
-"""Model settings: how a model is loaded and run, by name and value.
+"""Model settings and their resolution.
 
-A setting's name is lower-case letters, digits and underscores,
-starting with a letter, such as load_in_4bit. The four settings the
-loaders read are typed. Handlers read further settings, such as num_steps, which are
-allowed as extra keys holding a string, a number or a boolean.
+Setting names are lowercase letters, digits and underscores, starting
+with a letter. Loader settings are typed fields. Handler settings such as
+num_steps are extra keys with string, number or boolean values.
 
-A models.yaml entry declares its settings under `settings:`, and the
-host config's [models] section sets them for every model, by model type
-and by model name. resolve_settings decides each setting's value at a
-load; the worker passes the result to the handler, which passes it to
-the loader, and the cache container passes it to the loader.
+Settings are declared under `settings:` in models.yaml and in the host's
+[models], globally, by type or by name. resolve_settings() determines the
+effective values.
 
-This module imports only pydantic and marigold.core.enums, so the CLI can
-import it.
+Imports only pydantic and marigold.core.enums.
 """
 
 import json
@@ -23,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from marigold.core.enums import ModelType
 
-# The environment variable the CLI writes [models] to, as JSON.
+# Set by the CLI: [models] as JSON.
 HOST_SETTINGS_ENV = "MARIGOLD_MODEL_SETTINGS"
 
 # Lower-case letters, digits and underscores, starting with a letter.
@@ -31,7 +27,7 @@ _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 class ModelSettings(BaseModel):
-    """Settings for loading and running one model. Unset means not set."""
+    """Settings for loading and running a model. All fields are optional."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -55,7 +51,7 @@ class ModelSettings(BaseModel):
     )
 
     def get(self, name: str, default=None):
-        """A setting's value, typed or extra, or default when it is unset."""
+        """Return a typed or extra setting, or default when unset."""
         if name in type(self).model_fields:
             value = getattr(self, name)
         else:
@@ -74,8 +70,7 @@ class ModelSettings(BaseModel):
 
 
 class HostModelSettings(ModelSettings):
-    """[models] in marigold-host.toml: settings for every model, then by
-    model type, then by model name."""
+    """The [models] section of marigold-host.toml: global, by type, by name."""
 
     types: dict[ModelType, ModelSettings] = Field(
         default={},
@@ -87,7 +82,7 @@ class HostModelSettings(ModelSettings):
     )
 
 
-# What the loaders use when nothing sets a value.
+# Loader defaults.
 LOADER_DEFAULTS = ModelSettings(
     load_in_4bit=False,
     use_fast=False,
@@ -106,14 +101,10 @@ def resolve_settings(
     application: ModelSettings,
     host: HostModelSettings,
 ) -> dict[str, dict]:
-    """Each setting's value and the level it came from.
+    """Resolve settings. Return {name: {"value": ..., "source": ...}}.
 
-    The levels, each overriding the one before: the loader default, the
-    application's models.yaml, the host's [models], its entry for the
-    model's type, its entry for the model's name. The host takes
-    precedence over the application.
-
-    Returns {name: {"value": ..., "source": ...}}.
+    Precedence, lowest first: loader defaults, models.yaml, [models], its
+    entry for the model type, its entry for the model name.
     """
     levels = (
         ("default", LOADER_DEFAULTS),
@@ -133,12 +124,12 @@ def resolve_settings(
 
 
 def resolved_values(resolved: dict[str, dict]) -> ModelSettings:
-    """The values of a resolution, to apply."""
+    """Return {name: value} from resolved settings."""
     return ModelSettings(**{name: setting["value"] for name, setting in resolved.items()})
 
 
 def describe_settings(resolved: dict[str, dict]) -> str:
-    """One line: each setting, its value and its source."""
+    """Return resolved settings and their sources as one line of text."""
     return " ".join(
         "%s=%s (%s)" % (name, json.dumps(setting["value"]), setting["source"])
         for name, setting in sorted(resolved.items())
@@ -146,9 +137,5 @@ def describe_settings(resolved: dict[str, dict]) -> str:
 
 
 def load_host_settings() -> HostModelSettings:
-    """The host's [models], as the CLI passed it in MARIGOLD_MODEL_SETTINGS.
-
-    Empty when the variable is unset or empty, which is what a compose
-    run without the CLI gives.
-    """
+    """Return the host's [models] from MARIGOLD_MODEL_SETTINGS. Empty when unset."""
     return HostModelSettings.model_validate_json(os.getenv(HOST_SETTINGS_ENV) or "{}")

@@ -1,11 +1,6 @@
-"""Text similarity evaluation.
+"""Text similarity.
 
-Encodes two texts into the same embedding space and returns their cosine
-similarity as a score in [-1.0, 1.0]. Values close to 1.0 indicate high
-semantic similarity.
-
-Reuses the sentence-transformers loading path from text_embed, since the
-task is a comparison operation over the same embedding space.
+Returns the cosine similarity of two text embeddings, from -1.0 to 1.0.
 
 Compatible models:
     sentence-transformers/all-MiniLM-L6-v2

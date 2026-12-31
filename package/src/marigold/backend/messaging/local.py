@@ -1,9 +1,4 @@
-"""Notification backend that stores lifecycle events.
-
-Each event published becomes a WorkerEvent row in the events table,
-keyed by model and ordered by time. No network calls and no threads:
-the publisher's own table backend writes the row.
-"""
+"""Notification backend that stores lifecycle events as WorkerEvent rows."""
 
 import logging
 
@@ -18,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 class LocalNotificationBackend(NotificationBackend):
-    """Notification backend that saves each event as a WorkerEvent row.
+    """Store each published event in the events table.
 
     Args:
         table_backend: DBBackend holding the events table.

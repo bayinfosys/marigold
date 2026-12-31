@@ -1,24 +1,8 @@
-"""PostgreSQL queue and notification backend.
+"""PostgreSQL queue backend.
 
-Queue: one table per queue using SELECT FOR UPDATE SKIP LOCKED.
-Notifications: LISTEN/NOTIFY with a durable outbox table for at-least-once
-delivery.
-
-Connection management
----------------------
-PostgresQueueBackend accepts a psycopg2 connection. Connection lifecycle
-is the caller's responsibility. Each operation opens a cursor, executes,
-and commits immediately.
-
-PostgresNotificationBackend accepts a DSN string. It manages two internal
-connections: one for publish() (transactional) and one per listen() call
-(autocommit, dedicated to LISTEN). The outbox repeater runs a third
-connection on a background thread.
-
-Topic names
------------
-Topic names are used as Postgres NOTIFY/LISTEN channel identifiers and
-must be valid Postgres identifiers. quote_ident() is applied automatically.
+One table per queue. Messages are claimed with SELECT FOR UPDATE SKIP
+LOCKED. The caller owns the psycopg2 connection. Each operation commits
+immediately.
 """
 
 import hashlib
@@ -41,12 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 def _default_message_id(queue: str, payload: dict) -> str:
-    """Generate a message ID from queue name, payload, and current time.
-
-    The monotonic nanosecond timestamp ensures uniqueness for identical
-    payloads sent in rapid succession. md5 is used for a compact hex
-    string readable in logs and the results table.
-    """
+    """Return an md5 of queue name, payload and monotonic time."""
     content = (
         queue
         + ":"
@@ -63,24 +42,17 @@ def _default_message_id(queue: str, payload: dict) -> str:
 
 
 class PostgresQueueBackend(QueueBackend):
-    """Work queue backed by a Postgres table per queue.
+    """Work queue in Postgres tables named queue_{name}.
 
-    Each queue is a table named queue_{name}. Messages are dequeued with
-    SELECT FOR UPDATE SKIP LOCKED so concurrent workers never receive the
-    same message.
-
-    Visibility timeout is implemented as a visible_at column. A message
-    whose visible_at is in the past is eligible for dequeue. On receive(),
-    visible_at is advanced by visibility_seconds. The caller must call
-    delete() on success or let the timeout lapse for automatic redelivery.
-    extend_visibility() resets the clock from a heartbeat thread.
+    A message is available when visible_at is in the past. receive() advances
+    visible_at by visibility_seconds. Call delete() after processing;
+    otherwise the message is redelivered when the timeout expires.
+    extend_visibility() renews the timeout.
 
     Args:
-        conn:         psycopg2 connection. Lifecycle is the caller's
-                      responsibility.
+        conn:         psycopg2 connection, owned by the caller.
         id_generator: Optional callable(queue: str, payload: dict) -> str.
-                      Defaults to _default_message_id. Supply a custom
-                      generator to embed application job IDs.
+                      Default: _default_message_id.
     """
 
     def __init__(self, conn, id_generator=None):
@@ -124,10 +96,10 @@ class PostgresQueueBackend(QueueBackend):
     def receive(
         self, queue: str, visibility_seconds: int = 300
     ) -> tuple[dict | None, str | None]:
-        """Dequeue one message using SKIP LOCKED.
+        """Claim one message.
 
-        Returns (payload, receipt_handle) or (None, None) if empty.
-        receipt_handle is the row's BIGSERIAL id as a string.
+        Returns (payload, receipt_handle), or (None, None) if the queue is empty.
+        receipt_handle is the row ID as a string.
         """
         t = self._table(queue)
         with self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -180,7 +152,7 @@ class PostgresQueueBackend(QueueBackend):
         self._conn.commit()
 
     def depth(self, queue: str) -> int:
-        """Return the count of visible (not in-flight) messages."""
+        """Return the number of visible messages."""
         t = self._table(queue)
         with self._conn.cursor() as cur:
             cur.execute(f"SELECT COUNT(*) FROM {t} WHERE visible_at <= now()")

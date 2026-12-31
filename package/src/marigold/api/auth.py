@@ -8,10 +8,10 @@ class User:
 
 
 def _local_authorizer():
-    """FastAPI dependency that accepts any request locally.
+    """Accept any request. FastAPI dependency for local use.
 
-    Returns a User with id from the X-User-Id header if present,
-    otherwise a fixed development user. No key validation.
+    Returns a User with the ID from X-User-Id, or 'local-user'. Keys are not
+    validated.
     """
     from fastapi import Header
 
@@ -25,11 +25,7 @@ def _local_authorizer():
 
 
 def get_authorizer():
-    """Return the authorizer for the current environment.
-
-    Locally: returns a FastAPI dependency that accepts any request and
-    returns a User with id from X-User-Id header or 'local-user'.
-    """
+    """Return the authorizer for the current environment."""
     return _local_authorizer()
 
 

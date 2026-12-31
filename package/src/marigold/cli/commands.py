@@ -1,7 +1,7 @@
-"""Command implementations: the only layer that exits.
+"""Command implementations.
 
-Everything below raises; these functions decide what a failure means
-for the user and pick the exit code.
+The only layer that exits. Lower layers raise; commands map errors to
+messages and exit codes.
 """
 
 import contextlib
@@ -64,7 +64,7 @@ from marigold.cli.paths import (
 
 
 def _application(target: str) -> tuple[Path, dict, dict]:
-    """(root, merged config, compose environment) for one target."""
+    """Return (root, merged config, compose environment) for a target."""
     application_dir = applications.resolve_target(target)
     config = load_config(application_dir)
 
@@ -72,12 +72,10 @@ def _application(target: str) -> tuple[Path, dict, dict]:
 
 
 def _application_target(target: str) -> str:
-    """The compose project for a target, for commands that only need one.
+    """Return the compose project of a target.
 
-    Resolving the application gives the application name. When the
-    application has been uninstalled and its containers are still there,
-    a target that looks like an application name is taken as one, so
-    they can still be stopped and inspected.
+    Accepts the name of an uninstalled application whose containers remain,
+    so that they can be stopped and inspected.
     """
     try:
         _, _, env = _application(target)
@@ -109,7 +107,7 @@ def _host_config_source(path: Path | None) -> str:
 
 
 def cmd_config_path(args):
-    """Print the host config file in use, absolute."""
+    """Print the absolute path of the host config file."""
     path = host_config_path()
 
     if path is None:
@@ -121,10 +119,9 @@ def cmd_config_path(args):
 
 
 def cmd_config_show(args):
-    """Print the resolved host config, and an application's if given.
+    """Print the resolved host config and, optionally, an application's.
 
-    Each host value is marked [host] when marigold-host.toml sets it and
-    [default] otherwise; application values are marked [application].
+    Values are marked [host], [default] or [application].
     """
     path = host_config_path()
     host = load_host_config(path)
@@ -209,8 +206,7 @@ def _print_platform_config(config: dict, env: dict):
 def _print_effective_config(application_dir: Path, config: dict, env: dict):
     """Print the current config to stderr.
 
-    TODO: this should be a `config` command in its own right, not just
-    a debug printout inside `start`.
+    TODO: move to a `config` command.
     """
     _print_platform_config(config, env)
 
@@ -238,17 +234,12 @@ def _print_effective_config(application_dir: Path, config: dict, env: dict):
 # ---------------------------------------------------------------------------
 
 def _start_platform(application_dir: Path | None, config: dict, env: dict) -> int:
-    """Bring the platform up and wait for it to be healthy.
+    """Start the platform and wait until it is healthy.
 
-    Two passes: the first creates or recreates everything, the second
-    waits. Starting a platform that is already up is a no-op, unless an
-    application adds compose files the running platform does not have,
-    in which case those services join it.
-
-    Starting adds services and removes none: a service another
-    application added is absent from this file list, and is not an
-    orphan. Removal belongs to `application stop` and `platform stop`.
-    COMPOSE_IGNORE_ORPHANS keeps compose from warning about them.
+    Runs compose twice: once to create services, once to wait. Services
+    added by an application join a running platform. No service is removed;
+    COMPOSE_IGNORE_ORPHANS suppresses the warning about services from other
+    applications.
     """
     cache_dir = cache_dir_from_config(config)
     ensure_cache_layout(cache_dir)
@@ -277,10 +268,8 @@ def _start_platform(application_dir: Path | None, config: dict, env: dict) -> in
 def cmd_platform_start(args):
     """Start the platform.
 
-    With no target everything comes from marigold-host.toml: the
-    platform is a host concern and needs no application. A target adds
-    that application's compose files, which is the path
-    `application start` takes.
+    Configured by marigold-host.toml. A target adds that application's
+    compose files.
     """
     if args.target:
         application_dir, config, env = _application(args.target)
@@ -296,10 +285,8 @@ def cmd_platform_start(args):
 def cmd_platform_stop(args):
     """Stop every application, then the platform.
 
-    Each application's containers join the applications network, which
-    the platform's compose project creates and removes. Bringing the
-    applications down first means the network is never removed beneath
-    a stopped container, which would then fail to start.
+    Applications are stopped first because the platform project owns the
+    applications network.
     """
     returncode = 0
 
@@ -324,8 +311,7 @@ def cmd_platform_status(args):
 
 
 def _print_status(base: str):
-    """What the platform says of itself, below its containers. Nothing
-    when it does not answer, which the containers explain."""
+    """Print version and database status from the API. Print nothing if it does not respond."""
     try:
         status, workers = _api_get(base, "/status"), _api_get(base, "/status/workers")
     except httpx.HTTPError:
@@ -360,13 +346,7 @@ def cmd_platform_logs(args):
 # ---------------------------------------------------------------------------
 
 def _start_application(application_dir: Path, config: dict, env: dict) -> int:
-    """Start this application's containers.
-
-    Every application runs in a container. What it runs is the
-    application's business: an application with nothing to run says so
-    through the container's own exit status, reported by
-    `application status` and `application logs`.
-    """
+    """Start the application's containers."""
     name = env["MARIGOLD_APPLICATION_NAME"]
     outputs = Path(env["MARIGOLD_APPLICATIONS_DIR"]) / name / "outputs"
     outputs.mkdir(parents=True, exist_ok=True)
@@ -386,11 +366,10 @@ def _start_application(application_dir: Path, config: dict, env: dict) -> int:
 
 
 def _print_endpoint(name: str, installed_name: str) -> None:
-    """Where the application's own API is, or why it is nowhere yet.
+    """Print the address of the application's API.
 
-    The platform serves the applications in its catalogue, which come
-    from the installed index. One started from a folder is absent until
-    it is installed, as its models are.
+    Only installed applications are served. Prints the reason when no
+    address is available.
     """
     if installed_name in applications.load_installed():
         print(f"\n  its API is served at /apps/{name}/api")
@@ -404,7 +383,7 @@ def _print_endpoint(name: str, installed_name: str) -> None:
 
 
 def cmd_application_start(args):
-    """Start the platform, then this application."""
+    """Start the platform and the application."""
     application_dir, config, env = _application(args.target)
     _print_effective_config(application_dir, config, env)
 
@@ -429,14 +408,10 @@ def cmd_application_start(args):
 
 
 def _services_to_remove(target: str, project: str) -> tuple[dict | None, list[str]]:
-    """(config, services) for the platform services that stop with this
-    application.
+    """Return (config, services): platform services to stop with the application.
 
-    The services it added, less those another application adds. The
-    other applications are the compose projects that resolve to an
-    installed application; one started from a folder and not installed
-    cannot be read, and keeps nothing. A target that no longer resolves
-    removes nothing.
+    Includes services the application added, except those another installed
+    application also adds. Empty if the target cannot be resolved.
     """
     try:
         _, config, _ = _application(target)
@@ -465,12 +440,10 @@ def _services_to_remove(target: str, project: str) -> tuple[dict | None, list[st
 
 
 def cmd_application_stop(args):
-    """Stop this application, and the platform services it added.
+    """Stop the application and the platform services it added.
 
-    Several applications share one platform, so bringing it down
-    belongs to `marigold platform stop`. A service the application
-    added, such as chat's open-webui, stops with it unless another
-    application adds it too.
+    Services shared with another application, and the platform itself, are
+    not stopped.
     """
     project = _application_target(args.target)
     returncode = run_project_compose(project, ["down"])
@@ -492,7 +465,7 @@ def cmd_application_status(args):
 
 
 def cmd_application_logs(args):
-    """Tail logs from this application."""
+    """Tail application logs."""
     extra = ["logs"] if args.no_follow else ["logs", "-f"]
 
     if args.service:
@@ -689,7 +662,7 @@ def _print_platform(base: str, runs: list[dict]) -> dict[str, str]:
         held = f"{model['name']} ({model['type']})" if model else "no model loaded"
         print(f"worker {worker['worker_id']}: {held}, last report {_since(worker['seen_at'])} ago")
 
-    # A run waits while every worker holds a model that it does not use.
+    # No worker has loaded a model the run requires.
     needed = {model for run in runs if run["state"] == results.RUNNING for model in run["models"].values()}
     loaded = {worker["model"]["name"] for worker in workers if worker["model"]}
 
@@ -726,7 +699,7 @@ def cmd_evals_export(args):
 
 
 def cmd_application_create(args):
-    """Build an application archive from an application directory."""
+    """Build an application archive from a directory."""
     source = Path(args.target).resolve()
     config_path = source / APPLICATION_CONFIG_NAME
 
@@ -749,11 +722,10 @@ def cmd_application_create(args):
 
 
 def cmd_application_install(args):
-    """Install an application: an archive file, or a name from a registry.
+    """Install an application from an archive file or a registry.
 
-    A target that is a file is installed as an archive. Anything else is
-    a name, or name@version, looked up in the [[registry]] entries of
-    marigold-host.toml, in order.
+    A target that is not a file is resolved as name or name@version in the
+    configured registries, in order.
     """
     path = Path(args.target)
 
@@ -817,11 +789,10 @@ def cmd_application_list(args):
 
 
 def cmd_application_verify(args):
-    """Check installed applications' files against their recorded digests.
+    """Verify installed files against the recorded digests.
 
-    One line per application: the named one, or with no name every
-    installed application. Exits 1 when any has changed, for use from
-    cron or CI.
+    Exit status 1 if any application has changed. Checks every installed
+    application when no name is given.
     """
     names = [args.name] if args.name else sorted(applications.load_installed())
     changed = 0
@@ -843,10 +814,10 @@ def cmd_application_verify(args):
 
 
 def _diff_side(target: str, stack: contextlib.ExitStack) -> tuple[str, Path]:
-    """(label, application directory) for one side of a diff.
+    """Yield (label, application directory) for one side of a diff.
 
-    An installed name, an application directory, or an archive, which
-    is extracted to a temporary directory for the length of the diff.
+    Accepts an installed name, a directory or an archive. Archives are
+    extracted to a temporary directory.
     """
     path = Path(target)
 
@@ -858,7 +829,7 @@ def _diff_side(target: str, stack: contextlib.ExitStack) -> tuple[str, Path]:
 
 
 def cmd_application_diff(args):
-    """Compare two applications file by file, through their manifests."""
+    """Compare the manifests of two applications."""
     with contextlib.ExitStack() as stack:
         (label_a, root_a), (label_b, root_b) = (
             _diff_side(args.old, stack),
@@ -893,7 +864,7 @@ def cmd_application_diff(args):
 
 
 def cmd_application_uninstall(args):
-    """Remove an installed application. The cache and catalogue are untouched."""
+    """Remove an installed application. Cached models and catalogue are retained."""
     record = applications.uninstall(args.name)
 
     print(f"uninstalled {args.name} {record['version']}")
@@ -905,7 +876,7 @@ def cmd_application_uninstall(args):
 # ---------------------------------------------------------------------------
 
 def cmd_cache_init(args):
-    """Create the cache layout for this host."""
+    """Create the cache layout."""
     cache_dir = cache_dir_from_system_config()
     paths = ensure_cache_layout(cache_dir)
 
@@ -917,11 +888,7 @@ def cmd_cache_init(args):
 
 
 def cmd_cache_validate(args):
-    """Check an application's models.yaml files load cleanly.
-
-    In-process, no container: marigold.core.catalogue has no eager side
-    effects at import time, verified directly.
-    """
+    """Validate an application's models.yaml files. Runs in-process, without a container."""
     application_dir = applications.resolve_target(args.target)
     config = load_config(application_dir)
 
@@ -935,12 +902,10 @@ def cmd_cache_validate(args):
 
 
 def cmd_cache_populate(args):
-    """Cache and register the models an installed application declares.
+    """Download and register the models of an installed application.
 
-    The cache container mounts the applications directory and reads the
-    application from there, so the application has to be installed. It
-    reads the application's marigold.toml: the CLI passes a path and
-    nothing else.
+    Runs the cache container, which reads the application from the mounted
+    applications directory.
     """
     application_dir, config, env = _application(args.target)
     cache_dir = cache_dir_from_config(config)
@@ -957,7 +922,7 @@ def cmd_cache_populate(args):
         "--application", application_in_container,
     ]
 
-    # Files from anywhere on this host, which the container sees one by one.
+    # Mount each file individually.
     mounts = []
 
     for number, name in enumerate(args.add_models):
@@ -977,7 +942,7 @@ def cmd_cache_populate(args):
 
 
 def _models_dir() -> Path:
-    """The model cache directory, which must exist."""
+    """Return the model cache directory. Raise if it does not exist."""
     models_dir = cache_paths(cache_dir_from_system_config())["models"]
 
     if not models_dir.is_dir():
@@ -987,7 +952,7 @@ def _models_dir() -> Path:
 
 
 def cmd_cache_list(args):
-    """Cached model names, one per line."""
+    """Print cached model names, one per line."""
     for name in model_cache.cached_models(_models_dir()):
         print(name)
 
@@ -995,10 +960,9 @@ def cmd_cache_list(args):
 
 
 def cmd_cache_inspect(args):
-    """Size, revision and file count per cached model, and the total.
+    """Print size, revision and file count per cached model.
 
-    Sizes follow links into the shared blob store, so each model shows
-    its full size; the total counts every file under the cache once.
+    Model sizes include shared blobs. The total counts each blob once.
     """
     models_dir = _models_dir()
     models = model_cache.cached_models(models_dir)
@@ -1042,12 +1006,10 @@ def _api_get(base: str, path: str):
 
 
 def _model_applications(source_file: str) -> str:
-    """The installed applications whose models.yaml declared a model.
+    """Return the installed applications that declare a model.
 
-    source_file is the models.yaml path as the cache container read it,
-    under the application's extracted tree, which is named by its digest
-    on the host as in the container. An application installed
-    elsewhere, as on a remote platform, shows as that directory.
+    Resolved from the digest directory in source_file. Returns the directory
+    name if the application is not installed on this host.
     """
     directory = Path(source_file).parent
 
@@ -1064,7 +1026,7 @@ def _gb(value: int) -> str:
 
 
 def _print_model(model: dict) -> None:
-    """One model: status, settings with sources, last load, usage, recent events."""
+    """Print a model's status, settings, last load, usage and recent events."""
     print(f"{model['name']} ({model['type']})")
     print(f"  application : {_model_applications(model['source_file'])}")
     print(f"  status      : {'failed' if model['failed_reason'] else 'ok'}")
@@ -1116,11 +1078,10 @@ def _print_model(model: dict) -> None:
 
 
 def cmd_models_inspect(args):
-    """The catalogue, or one model, from the API at the configured address.
+    """Print the model catalogue, or details of one model, from the API.
 
-    With no name, each model's name, type, application and status. With
-    a name, its settings and their sources, its status and failure
-    reason, its last load, a summary of its usage and its recent events.
+    Details: settings and their sources, status, failure reason, last load,
+    usage summary and recent events.
     """
     base = load_host_config().api_url()
     catalogue = _api_get(base, "/models")
@@ -1166,7 +1127,7 @@ def cmd_registry_add(args):
 
 
 def cmd_registry_list(args):
-    """The registries, in the order they are searched."""
+    """List registries in search order."""
     entries = load_host_config().registry
 
     if not entries:
@@ -1180,18 +1141,17 @@ def cmd_registry_list(args):
 
 
 def cmd_registry_remove(args):
-    """Remove a registry by name or url."""
+    """Remove a registry by name or URL."""
     path, removed = registries.remove(args.key)
     print(f"removed {removed['url']} from {path}")
     sys.exit(0)
 
 
 def cmd_registry_build(args):
-    """Build a static registry from every application under a root.
+    """Build a static registry from the applications under a root.
 
-    The root's marigold-registry.toml is required and supplies the
-    registry's title, description and links, and optionally its site
-    template and visitor text. Paths in it are relative to the root.
+    Requires marigold-registry.toml at the root. Paths in it are relative to
+    the root.
     """
     root = Path(args.root).resolve()
     section = load_registry_config(root / REGISTRY_CONFIG_NAME).registry

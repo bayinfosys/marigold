@@ -1,4 +1,4 @@
-"""Common object definitions which are not request and response models."""
+"""Shared models other than requests and responses."""
 import json
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional, TypeVar, Union
@@ -65,10 +65,10 @@ class EmbeddingQuantization(str, Enum):
 class OutputReference(BaseModel):
     """Reference to a binary output in the object store.
 
-    Returned in model responses in place of inline binary data. Fetch the
-    bytes from GET /outputs/{message_id}/{field}.
+    Returned in place of inline binary data. Fetch the content from
+    GET /outputs/{message_id}/{field}.
 
-    Key schema: outputs/{model_type}/{message_id}_{field_name}.{ext}
+    Key: outputs/{model_type}/{message_id}_{field_name}.{ext}
     """
 
     path: str = Field(..., description="object key")
@@ -95,13 +95,10 @@ class InstructMessageContentType(str, Enum):
 
 
 class InstructMessageImageContent(BaseModel):
-    """image: str = Field(..., description="base64 encoded image prompt")
+    """Image content of a message: image, base64 encoded.
 
-    NOTE: accepted by this schema but not implemented. models/instruct.py
-    never decodes or forwards image content -- its loader
-    (AutoModelForCausalLM + AutoTokenizer) has no vision capability. For
-    image input today, use the img2txt model type (single image + prompt, no chat
-    history) instead. See TODO.md, "No multimodal chat".
+    Accepted by the schema but not implemented: instruct models ignore image
+    content. Use img2txt for image input.
     """
     image: str = Field(..., description="base64 encoded image prompt")
 
@@ -129,10 +126,10 @@ class InstructMessageContentHF(BaseModel, use_enum_values=True):
 
 
 def gen_tool_call_id(message_id: str, index: int) -> str:
-    """The id of the index-th tool call in the reply to message_id.
+    """Return the ID of the index-th tool call in a reply.
 
-    Derived rather than random: a cached result returns the same ids every
-    time it is read, and the native and OpenAI routes agree on them.
+    Derived from message_id, so cached results and all routes return the same
+    IDs.
     """
     return "call_%s_%d" % (message_id.removeprefix("API#")[:8], index)
 
@@ -144,14 +141,14 @@ class InstructToolCallFunction(BaseModel):
     @field_validator("arguments", mode="before")
     @classmethod
     def parse_string_arguments(cls, v):
-        """The OpenAI wire format carries arguments as a JSON string."""
+        """Parse arguments given as a JSON string, the OpenAI format."""
         if isinstance(v, str):
             return json.loads(v) if v.strip() else {}
         return v
 
 
 class InstructToolCall(BaseModel):
-    """One tool call in an assistant turn, in the OpenAI shape."""
+    """A tool call in an assistant message, in OpenAI format."""
 
     id: str = Field("", description="matches the tool_call_id of the tool message answering it")
     type: Literal["function"] = "function"
@@ -160,7 +157,7 @@ class InstructToolCall(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def accept_flat_shape(cls, v):
-        """Results stored before 0.8 hold the flat {"name", "arguments"} shape."""
+        """Accept the flat {"name", "arguments"} format of results stored before 0.8."""
         if isinstance(v, dict) and "function" not in v and "name" in v:
             return {
                 "id": v.get("id", ""),
@@ -171,10 +168,10 @@ class InstructToolCall(BaseModel):
 
 
 class InstructMessage(BaseModel, use_enum_values=True):
-    """One turn in a conversation. Matches the OpenAI message structure.
+    """A message in a conversation, in OpenAI format.
 
-    An assistant turn may carry tool_calls; the tool message answering
-    one carries its id in tool_call_id.
+    Assistant messages may contain tool_calls. Tool messages reference a call
+    by tool_call_id.
     """
 
     role: InstructRole
@@ -215,9 +212,7 @@ class HttpResponse(BaseModel):
 
     @classmethod
     def from_response(cls, response: httpx.Response) -> "HttpResponse":
-        """parse a httpx response model into our own HttpResponse object
-        NB: only "application/json" is allowed at the moment
-        """
+        """Create an HttpResponse from an httpx response. Supports application/json only."""
         content_type = response.headers.get("content-type", "")
         if "application/json" not in content_type:
             raise ValueError(

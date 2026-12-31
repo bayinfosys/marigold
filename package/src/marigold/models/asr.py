@@ -1,16 +1,13 @@
 """Automatic speech recognition.
 
-Takes audio input and returns a text transcript with optional
-time-aligned segment boundaries.
+Returns a transcript with optional time-aligned segments.
 
-Uses the HuggingFace AutomaticSpeechRecognition pipeline, which handles
-both CTC architectures (wav2vec2, MMS-ASR) and seq2seq architectures
-(Whisper, Distil-Whisper) through the same interface.
+Uses the transformers AutomaticSpeechRecognition pipeline, which supports
+CTC (wav2vec2, MMS-ASR) and seq2seq (Whisper, Distil-Whisper) models.
+Audio is resampled to the model's sampling rate. Audio longer than 30
+seconds is processed in chunks.
 
-Audio is resampled to the model's expected sampling rate before inference.
-Long audio (over 30 seconds) is chunked automatically by the pipeline.
-
-Compatible models (non-exhaustive):
+Compatible models include:
     openai/whisper-tiny
     openai/whisper-small
     openai/whisper-large-v3
@@ -42,12 +39,7 @@ _CHUNK_LENGTH_S = 30
 
 
 def load_asr(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Load an ASR model via the HuggingFace pipeline interface.
-
-    The pipeline abstraction handles CTC and seq2seq architectures without
-    requiring separate loader paths. processor is None; the pipeline manages
-    its own feature extractor and tokeniser internally.
-    """
+    """Load an ASR pipeline. processor is None: the pipeline contains its own."""
     from transformers import pipeline as hf_pipeline
 
     has_cuda = torch.cuda.is_available()
@@ -85,14 +77,10 @@ def load_asr(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResu
 
 
 def _decode_audio(input_str: str, target_sr: int) -> dict:
-    """Decode a base64 audio input to a pipeline-ready dict.
+    """Decode base64 audio.
 
-    Returns {"array": np.ndarray, "sampling_rate": int} where array is
-    mono float32 normalised to [-1.0, 1.0] at target_sr.
-
-    decode_binary_input handles the base64 decoding. The pydub
-    conversion step (format detection, channel collapse, resampling) is
-    specific to audio and lives here rather than in marigold.core.outputs.
+    Returns {"array": np.ndarray, "sampling_rate": int}. The array is mono
+    float32 in [-1.0, 1.0] at target_sr.
     """
     raw = decode_binary_input(input_str)
 

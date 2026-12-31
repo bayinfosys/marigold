@@ -1,28 +1,16 @@
-"""Video-to-text: captioning, temporal description, visual question answering.
+"""Video-to-text: captioning and visual question answering.
 
-Takes a video input and returns generated text. Frames are sampled uniformly
-from the video and passed to a vision-language model.
+Samples frames uniformly and passes them to a vision-language model.
 
-Two input modes are supported, selected by input_mode in the model's
-settings in models.yaml:
+Settings in models.yaml:
 
-    input_mode: image_frames  (default)
-        Sampled frames are passed as a list of images. The chat template
-        receives one {"type": "image"} token per frame. Works with any
-        model that accepts multi-image input, including LLaVA-OneVision,
-        InternVL2, and Idefics3.
+    input_mode    image_frames (default): one image token per frame, for
+                  models with multi-image input
+                  video: one video token, for models with a video encoder
+    max_frames    frames to sample (default 8). Use 4 to 8 for short
+                  context windows
 
-    input_mode: video
-        Frames are passed as a single video sequence. The chat template
-        receives one {"type": "video"} token. Required for models with
-        native video encoders such as Qwen2-VL and InternVideo2-Chat.
-
-The number of sampled frames is controlled by max_frames in the
-settings, defaulting to 8. Models with short context windows
-(InternVL2-2B) should use 4-8 frames. Models with longer context
-(Qwen2-VL-72B) can handle 32+.
-
-Compatible models (non-exhaustive):
+Compatible models include:
     llava-hf/llava-onevision-qwen2-7b-ov-hf    input_mode: image_frames
     OpenGVLab/InternVL2-8B                      input_mode: image_frames
     HuggingFaceM4/idefics3-8b-llama3            input_mode: image_frames
@@ -54,12 +42,7 @@ _VALID_INPUT_MODES = {"image_frames", "video"}
 
 
 def load_vid2txt(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Video-to-text via AutoProcessor + AutoModelForVision2Seq.
-
-    The same model class covers image and video vision-language models in
-    transformers. Video-specific behaviour is handled at inference time via
-    the processor's chat template and the input_mode setting.
-    """
+    """Load a vision-language model with AutoProcessor and AutoModelForVision2Seq."""
     from transformers import AutoModelForVision2Seq as M
     from transformers import AutoProcessor as T
 
@@ -72,12 +55,7 @@ def load_vid2txt(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoader
 
 
 def _build_prompt_image_frames(frames: list, prompt_text: str) -> tuple:
-    """Build a chat template and inputs for image_frames mode.
-
-    Returns (hf_prompt, processor_kwargs) where hf_prompt is passed to
-    apply_chat_template and processor_kwargs is merged into the processor call.
-    One {"type": "image"} token is inserted per frame before the text prompt.
-    """
+    """Return (hf_prompt, processor_kwargs) with one image token per frame."""
     hf_prompt = [
         {
             "role": "user",
@@ -92,13 +70,7 @@ def _build_prompt_image_frames(frames: list, prompt_text: str) -> tuple:
 
 
 def _build_prompt_video(frames: list, prompt_text: str) -> tuple:
-    """Build a chat template and inputs for video mode.
-
-    Returns (hf_prompt, processor_kwargs) where hf_prompt contains a single
-    {"type": "video"} token and processor_kwargs passes frames as a single
-    video sequence. For models such as Qwen2-VL that have a native video
-    encoder and expect frames as a list under the videos kwarg.
-    """
+    """Return (hf_prompt, processor_kwargs) with one video token."""
     hf_prompt = [
         {
             "role": "user",

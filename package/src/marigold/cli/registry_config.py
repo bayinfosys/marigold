@@ -1,14 +1,9 @@
-"""marigold-registry.toml: a registry's identity.
+"""marigold-registry.toml schema.
 
-The registry counterpart of marigold.toml. It sits at the root of a
-repository of applications and declares the registry's title,
-description and links, and optionally a site template and visitor text.
-It is required: a registry always declares what it is. Every
-<root>/<name>/marigold.toml is published; this file does not select
-applications.
-
-Not named marigold.toml: registry discovery treats any directory holding
-marigold.toml as an application, which would make the root one.
+Declares a registry's title, description and links, and optionally a
+site template and visitor text. Required at the root of a registry
+repository. Does not select applications: every
+<root>/<name>/marigold.toml is published.
 """
 
 import tomllib
@@ -61,7 +56,7 @@ class RegistryConfig(_Section):
 
 
 def load_registry_config(path: Path) -> RegistryConfig:
-    """Parse and validate marigold-registry.toml; errors name file and key."""
+    """Parse and validate marigold-registry.toml. Errors name file and key."""
     if not path.is_file():
         raise FileNotFoundError(
             f"no {REGISTRY_CONFIG_NAME} in {path.parent}. A registry declares "

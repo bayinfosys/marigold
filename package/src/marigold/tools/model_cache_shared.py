@@ -1,28 +1,13 @@
-"""
-model_cache_shared.py -- cache provider logic.
+"""Cache providers.
 
-Providers know how to put one model's weights in the cache, report on
-them, and remove them. The loop over a package's models, the database
-writes and the reporting live in tools/model_cli.py; this module is
-per-model and stateless.
+A provider downloads, inspects and removes the cached files of one model.
+Cache layout is defined in marigold.core.model_cache.
 
-Public interface
-----------------
-get_provider(item)
-    (provider_key, provider) for one catalogue item. provider is None
-    when the key is not registered.
-
-marigold.core.model_cache owns the cache's layout: directory names, the
-models on disk, and their sizes.
-
-is_model_complete(cache_path, model_name)
-    Whether a cached model looks usable.
-
-inspect_to_dict(catalogue, cache_path)
-    Cache state as a serialisable dict, declared against found.
-
-run_inspect(state), print_build_summary_from_dict(result)
-    Human-readable reports from those dicts.
+    get_provider(item)                        provider of a catalogue item
+    is_model_complete(cache_path, name)       download state of a model
+    inspect_to_dict(catalogue, cache_path)    cache state as a dictionary
+    run_inspect(state)                        print cache state
+    print_build_summary_from_dict(result)     print a build result
 """
 
 import logging
@@ -47,11 +32,9 @@ log = logging.getLogger("marigold.model-cache")
 
 
 def is_model_complete(cache_path: Path, model_name: str) -> bool:
-    """A cached model is complete if its snapshots directory has an entry.
+    """Return True if the model has a snapshot.
 
-    TODO: an interrupted download leaves a snapshot directory holding
-    some files, which passes this and then fails at load time. Checking
-    for .incomplete blobs would cover the common case.
+    TODO: detect interrupted downloads by their .incomplete blobs.
     """
     snapshots = cache_path / model_dir_name(model_name) / "snapshots"
 
@@ -67,31 +50,27 @@ def is_model_complete(cache_path: Path, model_name: str) -> bool:
 
 
 class Provider:
-    """Base class for cache provider implementations.
+    """Base class of cache providers.
 
-    Each provider implements build, inspect and prune for its own
-    storage and loading strategy. Providers are registered in
-    _PROVIDERS and looked up by the provider field in models.yaml.
+    Registered in _PROVIDERS and selected by the provider field in
+    models.yaml.
     """
 
     def build(self, model: ModelCatalogueItem, cache_path: Path, hf_token: str) -> bool:
-        """Prepare this model for execution. Return True on success."""
+        """Download the model. Return True on success."""
         raise NotImplementedError
 
     def inspect(self, model: ModelCatalogueItem, cache_path: Path) -> tuple:
-        """Return (status, size_gb) for this model.
-
-        Status values: ok | MISSING | INCOMPLETE
-        """
+        """Return (status, size_gb). Status: ok, MISSING or INCOMPLETE."""
         raise NotImplementedError
 
     def prune(self, name: str, path: Path) -> bool:
-        """Remove a stale or undeclared entry. Return True on success."""
+        """Remove the model. Return True on success."""
         raise NotImplementedError
 
 
 class HuggingFaceProvider(Provider):
-    """Weights from the HuggingFace hub, cached by its own layout."""
+    """Models from the Hugging Face hub."""
 
     def build(self, model: ModelCatalogueItem, cache_path: Path, hf_token: str) -> bool:
         name = model.name
@@ -110,15 +89,13 @@ class HuggingFaceProvider(Provider):
         else:
             log.warning("HF_TOKEN not provided")
 
-        # FIXME: these are defined in the container, forcing them here
-        # is confusing.
+        # FIXME: duplicates values defined in the container.
         os.environ["HF_HUB_CACHE"] = str(cache_path)
         os.environ["HF_HUB_OFFLINE"] = "0"
         os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "0"
 
-        # The worker's settings, so the files a load reads are the ones
-        # downloaded. 4-bit off: quantisation happens as the weights reach
-        # a GPU, and needs none to download.
+        # Worker settings, so that the same files are downloaded and loaded.
+        # 4-bit is disabled: it requires a GPU and does not affect download.
         settings = resolve_settings(model_type, name, model.settings, load_host_settings())
         settings["load_in_4bit"] = {"value": False, "source": "cache-init"}
         log.info("settings for '%s': %s", name, describe_settings(settings))
@@ -158,7 +135,7 @@ class HuggingFaceProvider(Provider):
 
 
 class ToolsProvider(Provider):
-    """Built-in compute steps that require no downloaded weights."""
+    """Built-in compute steps without weights."""
 
     def build(self, model: ModelCatalogueItem, cache_path: Path, hf_token: str) -> bool:
         return True
@@ -177,10 +154,7 @@ _PROVIDERS = {
 
 
 def get_provider(model: ModelCatalogueItem) -> tuple:
-    """Return (provider_key, provider) for one catalogue item.
-
-    provider is None if the key is not registered.
-    """
+    """Return (provider key, provider). provider is None if the key is not registered."""
     return model.provider, _PROVIDERS.get(model.provider)
 
 
@@ -190,9 +164,8 @@ def get_provider(model: ModelCatalogueItem) -> tuple:
 
 
 def inspect_to_dict(catalogue: list[ModelCatalogueItem], cache_path: Path) -> dict:
-    """Collect cache state as a serialisable dict.
+    """Return the cache state as a dictionary.
 
-    Shape:
     {
         "inspected_at": "2026-04-25T10:00:00Z",
         "declared":     5,
@@ -206,7 +179,7 @@ def inspect_to_dict(catalogue: list[ModelCatalogueItem], cache_path: Path) -> di
         "anomalies": ["clip-ViT-B-32", "old-model"]
     }
 
-    Status values: ok | MISSING | INCOMPLETE | UNDECLARED | ERROR
+    Status: ok, MISSING, INCOMPLETE, UNDECLARED or ERROR.
     """
     declared = {m.name for m in catalogue}
     existing = cached_models(cache_path)

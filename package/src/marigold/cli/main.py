@@ -1,46 +1,34 @@
-"""marigold -- CLI for running Marigold applications.
+"""marigold command-line interface.
 
-Three nouns
------------
-platform     postgres, api, worker, cache-init. One per host, shared by
-             every application, in its own compose project. Configured
-             entirely from marigold-host.toml, so it starts, stops and
-             reports with no application in hand.
-application  a directory or archive holding marigold.toml, models.yaml
-             files and application code. Installing one puts it in the
-             cache under its name; populating the cache from it writes
-             the model catalogue.
-instance     an application's running containers, in compose project
-             'marigold-<application>'. Started, stopped and inspected
-             without touching the platform or any other application.
+Terms:
 
-'marigold app ...' is an alias for 'marigold application ...'. Stopping
-an application stops its containers alone; 'marigold platform stop'
-stops every application, then the platform.
+platform      postgres, api, worker, cache-init. One per host, configured
+              by marigold-host.toml.
+application   directory or archive with marigold.toml, models.yaml files
+              and code. Installed into the cache by name.
+instance      running containers of an application, in compose project
+              'marigold-<application>'.
 
-Layout
-------
-host_config.py   marigold-host.toml schema, location and compose variables
-config.py        the host and application configs, merged
-paths.py         the cache layout and its creation
-archives.py      writing and extracting application archives
-applications.py  identity, declared models, installation, resolution
-compose.py       compose projects, environment, invocation
-commands.py      the cmd_* functions; the only layer that exits
-main.py          the parser
-application_config.py  marigold.toml schema and validation
-registry_config.py     marigold-registry.toml schema and validation
-registry.py            building static registries
+'marigold app' is an alias of 'marigold application'.
 
-The application root is mounted read-only at /app in the executor, so a
-flat application runs main.py and a larger one adds modules and
-subdirectories as it needs them. Layout beyond marigold.toml is private
-to the application -- see APPLICATIONS.md.
+Modules:
 
-This CLI never runs a model or touches torch. cache validate imports
-marigold.core.catalogue for schema validation only -- that module's import
-chain was checked directly to confirm it has no eager side effects (no
-DB connection, no network call) at import time.
+main.py                argument parser
+commands.py            command implementations; the only layer that exits
+application_config.py  marigold.toml schema
+host_config.py         marigold-host.toml schema
+config.py              merged configuration
+applications.py        identity, installation, resolution
+archives.py            archive creation and extraction
+manifest.py            file manifests and digests
+compose.py             compose projects and environment
+databases.py           application databases
+paths.py               cache layout
+registries.py          registry lookup and download
+registry.py            static registry build
+registry_config.py     marigold-registry.toml schema
+
+The CLI does not import torch or run models.
 """
 
 import argparse
@@ -88,12 +76,12 @@ def build_parser() -> argparse.ArgumentParser:
     plat_stop_p = plat_sub.add_parser("stop", help="stop every application, then the platform")
     plat_stop_p.set_defaults(func=commands.cmd_platform_stop)
 
-    plat_status_p = plat_sub.add_parser("status", help="show platform and application container status")
+    plat_status_p = plat_sub.add_parser("status", help="show container and API status")
     plat_status_p.set_defaults(func=commands.cmd_platform_status)
 
     plat_logs_p = plat_sub.add_parser("logs", help="tail platform logs")
     plat_logs_p.add_argument("service", nargs="?", default=None, help="restrict to one service")
-    plat_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit, don't tail")
+    plat_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit")
     plat_logs_p.set_defaults(func=commands.cmd_platform_logs)
 
     # application: build, install and run
@@ -116,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
     app_logs_p = app_sub.add_parser("logs", help="tail application logs")
     app_logs_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
     app_logs_p.add_argument("service", nargs="?", default=None, help="restrict to one service")
-    app_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit, don't tail")
+    app_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit")
     app_logs_p.set_defaults(func=commands.cmd_application_logs)
 
     evaluate_p = app_sub.add_parser(
@@ -146,22 +134,22 @@ def build_parser() -> argparse.ArgumentParser:
     create_p = app_sub.add_parser("create", help="build an application archive from a directory")
     create_p.add_argument("target", nargs="?", default=".", help="application directory")
     create_p.add_argument("-o", "--output", default=".", help="output directory, or a filename ending in .tar.gz")
-    create_p.add_argument("--version", default="local", help="version in the archive's filename, such as a registry tag (default: local)")
+    create_p.add_argument("--version", default="local", help="version in the archive filename (default: local)")
     create_p.set_defaults(func=commands.cmd_application_create)
 
-    install_p = app_sub.add_parser("install", help="install an application from a registry, or an archive file")
-    install_p.add_argument("target", help="a name or name@version from a registry, or an archive file")
-    install_p.add_argument("--version", default="local", help="version to record, such as the registry tag it came from (default: local)")
+    install_p = app_sub.add_parser("install", help="install from a registry or archive")
+    install_p.add_argument("target", help="name, name@version or archive file")
+    install_p.add_argument("--version", default="local", help="version to record (default: local)")
     install_p.set_defaults(func=commands.cmd_application_install)
 
-    verify_p = app_sub.add_parser("verify", help="check installed applications' files against their digests")
-    verify_p.add_argument("name", nargs="?", default=None, help="installed application name; default: every installed application")
+    verify_p = app_sub.add_parser("verify", help="verify installed files against their digests")
+    verify_p.add_argument("name", nargs="?", default=None, help="installed application name (default: all)")
     verify_p.set_defaults(func=commands.cmd_application_verify)
 
-    diff_p = app_sub.add_parser("diff", help="compare two applications file by file")
+    diff_p = app_sub.add_parser("diff", help="compare the files of two applications")
     diff_p.add_argument("old", help="installed name, application directory or archive")
     diff_p.add_argument("new", help="installed name, application directory or archive")
-    diff_p.add_argument("--content", action="store_true", help="show the changes inside changed files (diff -u)")
+    diff_p.add_argument("--content", action="store_true", help="show content changes (diff -u)")
     diff_p.set_defaults(func=commands.cmd_application_diff)
 
     list_p = app_sub.add_parser("list", help="list installed applications")
@@ -172,23 +160,23 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall_p.set_defaults(func=commands.cmd_application_uninstall)
 
     # registry
-    reg = sub.add_parser("registry", help="the registries this host installs from, and building one")
+    reg = sub.add_parser("registry", help="manage and build registries")
     reg_sub = reg.add_subparsers(dest="registry_command", required=True)
 
-    reg_add_p = reg_sub.add_parser("add", help="add a registry, searched after those already listed")
-    reg_add_p.add_argument("args", nargs="+", metavar="[NAME] URL", help="an optional local name, then the registry's address")
+    reg_add_p = reg_sub.add_parser("add", help="add a registry to the end of the search order")
+    reg_add_p.add_argument("args", nargs="+", metavar="[NAME] URL", help="optional label and registry address")
     reg_add_p.set_defaults(func=commands.cmd_registry_add)
 
-    reg_list_p = reg_sub.add_parser("list", help="the registries, in search order")
+    reg_list_p = reg_sub.add_parser("list", help="list registries in search order")
     reg_list_p.set_defaults(func=commands.cmd_registry_list)
 
     reg_remove_p = reg_sub.add_parser("remove", help="remove a registry")
-    reg_remove_p.add_argument("key", help="the registry's name or address")
+    reg_remove_p.add_argument("key", help="registry name or address")
     reg_remove_p.set_defaults(func=commands.cmd_registry_remove)
 
     reg_build_p = reg_sub.add_parser(
         "build",
-        help="build a static registry from every application under a root",
+        help="build a static registry",
     )
     reg_build_p.add_argument(
         "root", nargs="?", default=".",
@@ -197,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reg_build_p.add_argument(
         "--version", required=True,
-        help="the registry's tag, such as v0.0.6; every application is published under it",
+        help="registry tag, applied to every application, e.g. v0.0.6",
     )
     reg_build_p.add_argument(
         "-o", "--out", default=None,
@@ -205,11 +193,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reg_build_p.add_argument(
         "--front-page", default=None,
-        help="Markdown for registry visitors, overriding [registry].front_page",
+        help="front page Markdown; overrides [registry].front_page",
     )
     reg_build_p.add_argument(
         "--site", default=None,
-        help="site template directory laid over the default, overriding [registry].site",
+        help="site template directory; overrides [registry].site",
     )
     reg_build_p.set_defaults(func=commands.cmd_registry_build)
 
@@ -220,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     path_p = cfg_sub.add_parser("path", help=f"print the {HOST_CONFIG_NAME} in use")
     path_p.set_defaults(func=commands.cmd_config_path)
 
-    show_p = cfg_sub.add_parser("show", help="print resolved config and where each value came from")
+    show_p = cfg_sub.add_parser("show", help="print resolved configuration and sources")
     show_p.add_argument(
         "target", nargs="?", default=None,
         help=f"{TARGET_HELP}, to include application-level values",
@@ -228,11 +216,11 @@ def build_parser() -> argparse.ArgumentParser:
     show_p.set_defaults(func=commands.cmd_config_show)
 
     # models
-    models = sub.add_parser("models", help="the models the platform serves, from the API")
+    models = sub.add_parser("models", help="inspect models served by the platform")
     models_sub = models.add_subparsers(dest="models_command", required=True)
 
     models_inspect_p = models_sub.add_parser(
-        "inspect", help="list the catalogue, or one model's settings, status, usage and events",
+        "inspect", help="list models, or show details of one",
     )
     models_inspect_p.add_argument("name", nargs="?", help="one model, such as qwen/qwen3-8b")
     models_inspect_p.set_defaults(func=commands.cmd_models_inspect)
@@ -244,24 +232,24 @@ def build_parser() -> argparse.ArgumentParser:
     init_p = cache_sub.add_parser("init", help="create the cache layout for this host")
     init_p.set_defaults(func=commands.cmd_cache_init)
 
-    validate_p = cache_sub.add_parser("validate", help="check an application's models.yaml loads cleanly")
+    validate_p = cache_sub.add_parser("validate", help="validate an application's models.yaml")
     validate_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
     validate_p.set_defaults(func=commands.cmd_cache_validate)
 
-    populate_p = cache_sub.add_parser("populate", help="download the models an installed application declares")
+    populate_p = cache_sub.add_parser("populate", help="download an application's models")
     populate_p.add_argument("target", nargs="?", default=".", help="installed application name")
-    populate_p.add_argument("--prune", action="store_true", help="remove cached models this application does not declare")
-    populate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="a models.yaml of your own, downloaded with the application's")
+    populate_p.add_argument("--prune", action="store_true", help="remove cached models not declared by this application")
+    populate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="additional models.yaml; repeatable")
     populate_p.set_defaults(func=commands.cmd_cache_populate)
 
-    list_p = cache_sub.add_parser("list", help="cached model names, one per line")
+    list_p = cache_sub.add_parser("list", help="list cached model names")
     list_p.set_defaults(func=commands.cmd_cache_list)
 
-    inspect_p = cache_sub.add_parser("inspect", help="size, revision and file count per cached model")
+    inspect_p = cache_sub.add_parser("inspect", help="show size, revision and file count per model")
     inspect_p.add_argument("name", nargs="?", help="one model, such as qwen/qwen3-8b")
     inspect_p.set_defaults(func=commands.cmd_cache_inspect)
 
-    seed_p = cache_sub.add_parser("seed", help="share cached models with the network via torrent (not yet implemented)")
+    seed_p = cache_sub.add_parser("seed", help="share cached models by torrent (not implemented)")
     seed_p.set_defaults(func=commands.cmd_cache_stub)
 
     return parser
@@ -276,8 +264,7 @@ def main():
 
     args = build_parser().parse_args()
 
-    # One route for the host config: the option sets the variable, and
-    # marigold.cli.host_config reads only the variable and the default paths.
+    # marigold.cli.host_config reads the path from this variable.
     if args.host_config:
         os.environ[HOST_CONFIG_ENV] = args.host_config
 

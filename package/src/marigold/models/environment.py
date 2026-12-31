@@ -1,4 +1,4 @@
-"""capture information about the worker environment"""
+"""Worker environment detection."""
 
 import os
 import platform
@@ -17,7 +17,7 @@ def _version(package: str) -> str:
 
 
 def _proc_value(path: str, key: str) -> str:
-    """The first value of a key in a /proc file of "key : value" lines."""
+    """Return the first value of a key in a 'key : value' /proc file."""
     try:
         with open(path) as f:
             for line in f:
@@ -30,17 +30,10 @@ def _proc_value(path: str, key: str) -> str:
 
 
 def collect_environment() -> WorkerEnvironment:
-    """Capture what this worker process is running on.
+    """Return the environment record of this worker process.
 
-    Called once at startup, before any queue consumer launches. Records
-    are append-only: a restart writes a new row rather than updating,
-    so an inference resolves to the environment row for its worker with
-    the greatest started_at below the inference timestamp.
-
-    Device fields reflect what this process can see after
-    CUDA_VISIBLE_DEVICES filtering, which is the number that matters for
-    placement and which is otherwise invisible from outside the
-    container.
+    Call once at startup. Records are append-only. Device fields reflect
+    CUDA_VISIBLE_DEVICES.
     """
     import torch
 
@@ -89,12 +82,10 @@ def collect_environment() -> WorkerEnvironment:
 def resolve_environment(
     backend, table, worker_id: str, at: str
 ) -> WorkerEnvironment | None:
-    """The environment record in force when `at` happened.
+    """Return the environment record in effect at a given time.
 
-    dynawrap queries prefix-match the sort key and have no range
-    operator, so this fetches every record for the worker and filters
-    in Python. One row per restart makes that cheap; a worker restarted
-    daily for a year is 365 rows.
+    Reads every record of the worker and filters in Python: dynawrap has no
+    range queries on the sort key.
     """
     records = list(backend.query(table, WorkerEnvironment, worker_id=worker_id))
     candidates = [r for r in records if r.started_at <= at]

@@ -10,10 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 class ResultsCache:
-    """Backend-agnostic wrapper for job result storage.
-
-    Takes an injected DBBackend; any dynawrap-compatible backend works.
-    """
+    """Job result storage on any dynawrap backend."""
 
     def __init__(self, backend: DBBackend, table: str):
         self._backend = backend
@@ -50,11 +47,10 @@ class ResultsCache:
         return json.loads(item.response)
 
     def get_code(self, user_id: str, message_id: str) -> StatusCode | None:
-        """Status code for a job, or None if the record is absent.
+        """Return the status code of a job, or None if it does not exist.
 
-        Written by create() at submission and by write_error() on failure.
-        Distinct from `status`: status says whether the job finished, code
-        says why it ended as it did.
+        Set by create() and write_error(). `status` gives the job's progress;
+        the code gives the reason for an error.
         """
         item = self._backend.get(
             self._table,

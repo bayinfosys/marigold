@@ -1,8 +1,6 @@
-"""S3-compatible storage: AWS S3, SeaweedFS, Garage, RustFS or any other
-service that speaks the S3 API.
+"""S3-compatible storage.
 
-boto3 is imported here and nowhere else, so an fs installation never
-loads it. The bucket must exist; Marigold does not create it.
+Requires an existing bucket. boto3 is imported in this module only.
 """
 
 import hashlib
@@ -26,11 +24,7 @@ def _is_not_found(e: ClientError) -> bool:
 
 
 class _HashingReader:
-    """A file-like reader over chunks that hashes and counts what it yields.
-
-    Lets an upload compute sha256 and size in the same pass, without
-    holding the whole object in memory.
-    """
+    """File-like reader that computes sha256 and size while streaming an upload."""
 
     def __init__(self, chunks: Iterator[bytes]):
         self._chunks = chunks
@@ -62,7 +56,7 @@ class S3Storage:
 
         self._bucket = bucket
         self._client = boto3.client("s3", endpoint_url=endpoint_url)
-        # Sequential reads, so the hash sees the bytes in order.
+        # Sequential upload, required for the checksum.
         self._transfer = TransferConfig(use_threads=False)
 
     def save(self, key: str, data: Data, mimetype: str) -> SavedObject:

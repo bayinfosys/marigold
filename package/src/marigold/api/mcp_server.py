@@ -1,20 +1,19 @@
-"""The host as an MCP server: /mcp.
+"""MCP server: /mcp.
 
-Its tools are the operations of running applications, named
-<application>__<operation>. An application's manifest may narrow them
-with `tools`. Nothing about them is stored: each listing asks every running application for
-its OpenAPI document, so an application's tools appear when it starts
-and go when it stops.
+Tools are the operations of running applications, named
+<application>__<operation>. `tools` in an application's manifest limits
+them. Each listing reads the applications' OpenAPI documents, so tools
+follow application start and stop.
 
-Calls are for quick answers, under the same limit as forwarded requests.
+Calls have the time limit of forwarded requests.
 
-`/mcp?apps=a,b` offers the tools of those applications alone, which
-keeps the list short for a small model. `/mcp?access=read` offers the
-tools that only read. Both hold for calls as they do for the list.
+Query parameters, applied to listings and calls:
 
-The protocol, in its current stateless form and the earlier ones, is the
-official library's. Server state is one HTTP client, so any API process
-can answer any request.
+    /mcp?apps=a,b       tools of the named applications
+    /mcp?access=read    read-only tools
+
+The protocol is implemented by the official library in stateless mode.
+Any API process can serve any request.
 """
 
 import asyncio
@@ -55,8 +54,8 @@ from marigold.core.instances import instance_host
 
 logger = logging.getLogger(__name__)
 
-# Seconds to wait for an application to describe itself. One that is
-# slow is left out of the list, so it does not hold up the others.
+# Timeout for reading an OpenAPI document, in seconds. Applications that
+# exceed it are omitted from the listing.
 DOCUMENT_TIMEOUT = 5
 
 INSTRUCTIONS = (
@@ -64,9 +63,8 @@ INSTRUCTIONS = (
     "A tool's name starts with its application's."
 )
 
-# A browser sends Origin; other clients do not. Pages served from this
-# machine may use /mcp and other websites may not, which is what stops a
-# website from reaching a server on localhost.
+# Accepted Origin headers. Browsers send Origin; restricting it to local
+# pages prevents websites from accessing a server on localhost.
 SECURITY = TransportSecuritySettings(
     validate_host=False,
     allowed_origins=[
@@ -84,15 +82,14 @@ def _base_url(item: ApplicationCatalogueItem) -> str:
 
 @dataclass(frozen=True)
 class Scope:
-    """What an address offers: /mcp?apps=a,b&access=read."""
+    """Tool selection of an address: /mcp?apps=a,b&access=read."""
 
     apps: frozenset[str]        # every application when empty
     read_only: bool
 
     @classmethod
     def of(cls, query) -> "Scope":
-        """From the query string. Whatever is not understood is refused: a
-        misspelt limit would otherwise be no limit."""
+        """Parse the query string. Unknown parameters and values are errors."""
         unknown = sorted(set(query) - {"apps", "access"})
 
         if unknown:
@@ -116,7 +113,7 @@ class Scope:
 
 
 async def _tools(state, item: ApplicationCatalogueItem) -> tuple[list[OperationTool], list[str]]:
-    """One application's tools, and what is wrong with the others."""
+    """Return (tools, problems) for one application."""
     try:
         response = await state.instances_client.get(
             _base_url(item) + item.endpoint.openapi, timeout=DOCUMENT_TIMEOUT
@@ -141,7 +138,7 @@ def _definition(tool: OperationTool) -> Tool:
 
 
 def _failure(message: str) -> CallToolResult:
-    """A failure the model is shown, so that it can try something else."""
+    """Return a tool error that is visible to the model."""
     return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
 
 
@@ -172,7 +169,7 @@ def _result(tool: OperationTool, response: httpx.Response) -> CallToolResult:
 
 
 def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
-    """The MCP endpoint. state is the API's: its catalogue and client."""
+    """Create the MCP server. state is the API's app.state."""
 
     async def list_tools(ctx, params) -> ListToolsResult:
         scope = Scope.of(ctx.request.query_params)
@@ -190,7 +187,7 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
         ):
             definitions += [_definition(tool) for tool in tools if scope.holds(tool)]
 
-            # An operation that nobody listed may well not suit a tool.
+            # Unlisted operations are not required to be valid tools.
             level = logging.WARNING if item.endpoint.tools else logging.INFO
 
             for problem in problems:
@@ -201,7 +198,7 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
     async def call_tool(ctx, params: CallToolRequestParams) -> CallToolResult:
         scope = Scope.of(ctx.request.query_params)
 
-        # Application names hold no underscore, so the first separator is it.
+        # Application names contain no underscore.
         name, _, _ = params.name.partition(SEPARATOR)
         item = get_application(state.table_backend, state.applications_table, name)
         offered = item and item.endpoint and scope.holds_app(name)
@@ -264,7 +261,7 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
 
 
 class McpEndpoint:
-    """/mcp as an ASGI application, for the session manager in app.state."""
+    """ASGI application for /mcp. Delegates to the session manager in app.state."""
 
     async def __call__(self, scope, receive, send) -> None:
         await scope["app"].state.mcp.handle_request(scope, receive, send)

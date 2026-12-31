@@ -1,28 +1,20 @@
-"""Observation-to-action: vision-language-action (VLA) robot policy inference.
+"""Observation-to-action: vision-language-action (VLA) policies.
 
-Takes an RGB observation image and a natural language task instruction and
-returns the model's raw generated output. Action decoding, unnormalisation,
-and trajectory construction are client responsibilities.
+Takes an RGB image and an instruction, and returns the model's raw
+output. The client decodes and unnormalises actions, using the dataset
+statistics supplied with the model.
 
-For OpenVLA-family models the raw output is a sequence of action tokens.
-The client decodes these using the per-dataset
-normalisation statistics that ship alongside the model weights.
+Settings in models.yaml:
 
-Prompt configuration (the model's settings in models.yaml):
+    prompt_template       format string with an {instruction}
+                          placeholder. Default: the OpenVLA prompt
+    proprioception_mode   text (default) appends request.state to the
+                          instruction; none ignores it
 
-    prompt_template     format string with {instruction} placeholder.
-                        Default matches the OpenVLA training prompt.
-
-Proprioceptive state:
-    When request.state is provided and proprioception_mode is text
-    (default), the state vector is appended to the instruction as a text
-    string before substitution into the prompt template. Set
-    proprioception_mode to none to discard state.
-
-Compatible models (non-exhaustive):
+Compatible models include:
     openvla/openvla-7b
     openvla/openvla-oft-7b
-    (any VLA model using AutoProcessor + AutoModelForVision2Seq)
+    any AutoProcessor + AutoModelForVision2Seq VLA model
 """
 
 import logging
@@ -53,7 +45,7 @@ _VALID_PROPR_MODES   = {"text", "none"}
 
 
 def load_obs2act(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """VLA policy via AutoProcessor + AutoModelForVision2Seq."""
+    """Load a VLA model."""
     from transformers import AutoModelForVision2Seq as M
     from transformers import AutoProcessor as T
 
@@ -66,12 +58,7 @@ def _build_prompt(
     template: str,
     proprioception_mode: str,
 ) -> str:
-    """Substitute instruction and optional state into the prompt template.
-
-    In text proprioception mode the state vector is appended to the
-    instruction before substitution. This is the only transformation
-    applied at the handler level; all action decoding is downstream.
-    """
+    """Return the prompt: the template with instruction and optional state."""
     if state and proprioception_mode == "text":
         state_str = "[" + ", ".join("%.4f" % v for v in state) + "]"
         full_instruction = "%s. Current state: %s" % (instruction, state_str)

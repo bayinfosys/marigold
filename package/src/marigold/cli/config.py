@@ -1,29 +1,20 @@
-"""Configuration: the host config and the application config, merged.
+"""Configuration loading and merging.
 
-Two files, each with its own validated model:
+    marigold-host.toml   host settings (marigold.cli.host_config)
+    marigold.toml        application settings (marigold.cli.application_config)
 
-    marigold-host.toml  how this machine runs the platform (marigold.cli.host_config)
-    marigold.toml       what one application is and runs (marigold.cli.application_config)
+Host sections: [platform], [storage], [database], [registry], [network],
+[resources], [models]. They are rejected in an application config.
+[environment] is valid in both and applies to different containers.
 
-The host sections are [platform], [storage], [database], [registry],
-[network], [resources] and [models]. An application config that sets
-one is rejected. Both files may set [environment], for different
-containers: the host's is for the platform's, and an application's for
-its own.
-
-Every other module reads configuration through these models, or through
-the merged dictionary load_config() returns, which holds both models
-dumped with their defaults. Nothing reads TOML or the environment for
-settings anywhere else.
-
-Nothing here exits: callers decide what a missing or malformed config
-means for them.
+All settings are read through these models, or through the merged
+dictionary returned by load_config(). Functions raise on error and never
+exit.
 """
 
 import tomllib
 
-# PackageNotFoundError is importlib's term for a Python distribution
-# package. It is unrelated to Marigold applications.
+# PackageNotFoundError refers to the Python distribution package.
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -32,14 +23,12 @@ from marigold.cli.host_config import HostConfig, host_config_path, load_host_con
 
 APPLICATION_CONFIG_NAME = "marigold.toml"
 
-# Host settings. An application config that sets one is rejected: the
-# host decides how the platform runs, and an application adds services
-# to it through [application].compose_files.
+# Host sections, rejected in an application config.
 HOST_SECTIONS = tuple(name for name in HostConfig.model_fields if name != "environment")
 
 
 def marigold_version() -> str:
-    """The installed marigold version, which is also the default image tag."""
+    """Return the installed marigold version, also the default image tag."""
     try:
         return version("bayis-marigold")
     except PackageNotFoundError:
@@ -47,7 +36,7 @@ def marigold_version() -> str:
 
 
 def check_application_config(data: dict, path) -> dict:
-    """Reject host sections in an application config."""
+    """Raise if an application config contains host sections."""
     host = [f"[{s}]" for s in HOST_SECTIONS if s in data]
 
     if host:
@@ -72,7 +61,7 @@ def parse_application_config(text: str, source) -> ApplicationConfig:
 
 
 def load_application_config(path: Path) -> ApplicationConfig:
-    """An application's marigold.toml, validated. A missing file is empty."""
+    """Return the validated marigold.toml. A missing file is treated as empty."""
     if not path.exists():
         return ApplicationConfig()
 
@@ -80,23 +69,22 @@ def load_application_config(path: Path) -> ApplicationConfig:
 
 
 def load_application_toml(path: Path) -> dict:
-    """An application's marigold.toml as a dict of the keys it sets."""
+    """Return the keys set in an application's marigold.toml."""
     return load_application_config(path).model_dump(exclude_unset=True)
 
 
 def host_dict(host: HostConfig) -> dict:
-    """The host config as plain values, defaults included."""
+    """Return the host config as a dictionary, including defaults."""
     return host.model_dump(mode="json")
 
 
 def merge_config(host: dict, application: dict) -> dict:
-    """Both files' sections in one dictionary.
+    """Merge host and application sections into one dictionary.
 
-    They share the name [environment] alone, since an application may not
-    set host sections. "environment" is the host's, and
-    "application_environment" the application's. They stay apart because
-    the host's become variables of the docker compose process, where one
-    such as PATH or DOCKER_HOST acts on the host.
+    The host's [environment] is stored as "environment" and the
+    application's as "application_environment". They must stay separate: host
+    variables enter the docker compose process, where names such as PATH and
+    DOCKER_HOST affect the host.
     """
     return {
         **application, **host,
@@ -105,19 +93,19 @@ def merge_config(host: dict, application: dict) -> dict:
 
 
 def host_from_config(config: dict) -> HostConfig:
-    """The HostConfig inside a merged config."""
+    """Return the HostConfig of a merged config."""
     data = {section: config[section] for section in HOST_SECTIONS if section in config}
     data["environment"] = config.get("environment", {})
     return HostConfig.model_validate(data)
 
 
 def setting(config: dict, section: str, key: str, default=None):
-    """One value from a merged config, or the default."""
+    """Return a value from a merged config, or the default."""
     return config.get(section, {}).get(key, default)
 
 
 def load_config(application_dir: Path) -> dict:
-    """The merged config for one application."""
+    """Return the merged config of an application."""
     application_config_path = application_dir / APPLICATION_CONFIG_NAME
 
     if not application_config_path.exists():
@@ -133,12 +121,12 @@ def load_config(application_dir: Path) -> dict:
 
 
 def load_platform_config() -> dict:
-    """The host config alone, as a merged config, for commands with no application."""
+    """Return the host config as a merged config without an application."""
     return host_dict(load_host_config())
 
 
 def host_keys_set(path: Path | None) -> dict[str, set[str]]:
-    """The keys the host config file sets, per section, for provenance."""
+    """Return the keys set in the host config file, by section."""
     if path is None:
         return {}
 

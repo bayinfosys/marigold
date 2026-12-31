@@ -1,22 +1,20 @@
-"""Marigold API -- FastAPI application entry point.
-
-The lifespan hook constructs Postgres backends from MARIGOLD_DATABASE_URL
-and wires them into app.state. Route handlers call receiver_logic
-functions via app.state for the submission and polling paths.
+"""Marigold API: FastAPI application.
 
     uvicorn marigold.api.main:app --port 8000
 
-Environment variables
----------------------
+Environment:
+
     MARIGOLD_DATABASE_URL           psycopg2 DSN (required)
-    MARIGOLD_RESULTS_TABLE          results table name
-    MARIGOLD_MODEL_CATALOGUE_TABLE  catalogue table name
-    MARIGOLD_USAGE_TABLE            usage table name (default: usage)
+    MARIGOLD_RESULTS_TABLE          results table (required)
+    MARIGOLD_MODEL_CATALOGUE_TABLE  model catalogue table (required)
+    MARIGOLD_USAGE_TABLE            usage table (default: usage)
     MARIGOLD_EVENTS_TABLE           lifecycle events table (default: events)
     MARIGOLD_WORKERS_TABLE          workers table (default: workers)
-    MARIGOLD_MODEL_SETTINGS         the host's [models] as JSON (default: empty)
     MARIGOLD_APPLICATIONS_TABLE     application catalogue (default: applications)
-    LIFECYCLE_TOPIC                 notification topic name (default: lifecycle)
+    MARIGOLD_APPLICATIONS_ROOT      applications directory
+                                    (default: /data/applications)
+    MARIGOLD_MODEL_SETTINGS         host [models] as JSON (default: empty)
+    LIFECYCLE_TOPIC                 notification topic (default: lifecycle)
 """
 
 import logging
@@ -43,15 +41,10 @@ logger = logging.getLogger(__name__)
 
 
 def _build_backends(app: FastAPI) -> None:
-    """Connect to Postgres and wire backends into app.state.
+    """Connect to Postgres and store the backends in app.state.
 
-    The API reads the catalogue; it never loads models.yaml. Catalogue
-    rows and their queues are written by the cache container, for the
-    models present in the cache.
-
-    The tables are created here as well as in the cache container, so an
-    API started by hand against a fresh database serves 503s rather than
-    failing. ARCHITECTURE.md records this as a known gap.
+    Creates missing tables, so that the API can start on an empty database.
+    The catalogue is written by the cache container.
     """
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.backend.messaging.postgres import PostgresQueueBackend

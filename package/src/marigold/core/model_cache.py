@@ -1,16 +1,15 @@
-"""core/model_cache.py -- the on-disk model cache: names and sizes.
+"""Model cache on disk: names, sizes and revisions.
 
-The one place that knows Hugging Face's cache layout. stdlib only:
-imported by the CLI on the host, whose dependencies are pyyaml, pydantic
-and dynawrap, and by the cache container.
+Reads the Hugging Face cache layout. Standard library only.
 
-Each model is a directory models--<org>--<name> holding blobs/,
-snapshots/<revision>/ and refs/main. Files in snapshots/ are links into
-blobs/. Recent huggingface_hub versions also keep a shared store,
-blobs/<xx>/<sha256> at the cache root, and a model's own blobs/ entries
-link into it. Sizes follow every link and count each file once.
+    models--<org>--<name>/
+        blobs/                  model files
+        snapshots/<revision>/   links to blobs/
+        refs/main               current revision
+    blobs/<xx>/<sha256>         shared store of recent huggingface_hub
+                                versions, linked from a model's blobs/
 
-Sizes are bytes; GB is 1e9 bytes, the unit every report uses.
+Sizes follow links and count each file once. GB is 1e9 bytes.
 """
 import os
 import stat as _stat
@@ -37,7 +36,7 @@ def model_name_from_dir(dirname: str) -> str | None:
 
 
 def cached_models(models_dir: Path) -> dict[str, Path]:
-    """model name -> directory, for every model directory in the cache."""
+    """Return {model name: directory} for every cached model."""
     if not models_dir.is_dir():
         return {}
 
@@ -52,12 +51,10 @@ def cached_models(models_dir: Path) -> dict[str, Path]:
 
 
 def files_bytes(path: Path, seen: set | None = None) -> int:
-    """Bytes of the files under path, following links, each file once.
+    """Return the size in bytes of the files under path, following links.
 
-    Links are followed to their targets, wherever those are, so a model
-    whose weights sit in the shared store is measured in full. Targets
-    are counted against (st_dev, st_ino): pass one seen set across
-    several calls to count a file shared between models once in total.
+    Each file is counted once, by (st_dev, st_ino). Pass the same seen set to
+    several calls to count shared files once.
     """
     seen = set() if seen is None else seen
     total = 0
@@ -83,13 +80,13 @@ def files_bytes(path: Path, seen: set | None = None) -> int:
 
 
 def model_bytes(model_name: str, models_dir: Path, seen: set | None = None) -> int:
-    """Bytes on disk for one model; 0 when it is not cached."""
+    """Return the size of a model in bytes. 0 if not cached."""
     path = models_dir / model_dir_name(model_name)
     return files_bytes(path, seen) if path.is_dir() else 0
 
 
 def model_revision(model_name: str, models_dir: Path) -> str | None:
-    """The revision refs/main points at, or None."""
+    """Return the revision in refs/main, or None."""
     ref = models_dir / model_dir_name(model_name) / "refs" / "main"
 
     try:
@@ -99,7 +96,7 @@ def model_revision(model_name: str, models_dir: Path) -> str | None:
 
 
 def model_files(model_name: str, models_dir: Path) -> int:
-    """Files in the model's current snapshot."""
+    """Return the files of the current snapshot."""
     revision = model_revision(model_name, models_dir)
 
     if revision is None:

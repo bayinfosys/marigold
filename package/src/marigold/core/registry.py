@@ -1,10 +1,8 @@
-"""Model registry.
+"""Model handler registry.
 
-Defines ModelSpec, the @model_spec decorator, and BaseModelHandler.
-What a model type is to a client is in model_types.py. Handler modules import from here to register themselves.
-
-_SPECS is the singleton registry. Python's import machinery ensures this
-module is initialised once regardless of how many times it is imported.
+Defines ModelSpec, the @model_spec decorator and BaseModelHandler.
+Handler modules register themselves on import. Request and response types
+are declared in model_types.py.
 """
 import logging
 import os
@@ -23,12 +21,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class ModelSpec:
-    """How the worker runs a model type.
-
-    Registered by the @model_spec decorator on the handler class. The
-    type's mode, schemas and output fields are what a client sees, and
-    come from MODEL_TYPES.
-    """
+    """Loader and handler class of a model type. Created by @model_spec."""
 
     model_type: ModelType
     handler_class: Type
@@ -38,17 +31,15 @@ class ModelSpec:
     output_fields: tuple[OutputField, ...]
 
 
-# Maps ModelType.value -> ModelSpec.
-# Populated at import time by @model_spec decorators in handler modules.
+# {ModelType.value: ModelSpec}, populated by @model_spec on import.
 _SPECS: Dict[str, ModelSpec] = {}
 
 
 def model_spec(model_type: ModelType, loader: Callable):
-    """Decorator that registers a handler class as the implementation of a model type.
+    """Register a handler class for a model type.
 
-    Raises ValueError at import time if the same ModelType is registered
-    twice, or has no entry in MODEL_TYPES, catching copy-paste errors
-    before they reach runtime.
+    Raises ValueError on import if the type is already registered or is not
+    in MODEL_TYPES.
 
     Usage::
 
@@ -83,25 +74,13 @@ def model_spec(model_type: ModelType, loader: Callable):
 
 
 class BaseModelHandler(ABC):
-    """Base class for all model handlers.
+    """Base class of model handlers.
 
-    Subclasses must implement _run().
+    Subclasses implement _run(). process() validates the request and calls
+    it; do not override process().
 
-    process() validates the raw request dict against the ModelSpec's
-    request_model and passes the typed result to _run(). Subclasses do not
-    override process().
-
-    Model loading (from the model cache) happens in __init__, so it occurs
-    once per load, not per message. The loader is called via the ModelSpec
-    registered by @model_spec and must return a ModelLoaderResult.
-
-    settings is the ModelSettings resolved for this load. The handler
-    keeps it as self.settings and passes it to the loader.
-
-    self.processor and self.model are set from the ModelLoaderResult.
-    processor is None for loaders that use sentence-transformers or return
-    a single pipeline object. Subclasses that need a named alias
-    (e.g. self.pipe) assign it after calling super().__init__().
+    The constructor calls the registered loader with settings and sets
+    self.processor, self.model and self.settings. processor may be None.
     """
 
     def __init__(self, modelname: str, settings: ModelSettings):
@@ -125,14 +104,10 @@ class BaseModelHandler(ABC):
         logger.info("'%s' loaded in %0.2fs", modelname, clock() - T)
 
     def write_output(self, field_name: str, data: bytes, message_id: str):
-        """Write a binary output field to the output store and return an OutputReference.
+        """Store a binary output field. Return an OutputReference.
 
-        Looks up the field's mimetype from the type's output_fields
-        declaration. Raises ValueError if field_name is not declared.
-
-        Handlers with binary outputs call this instead of
-        write_binary_output directly, so the mimetype always comes from
-        the declaration.
+        The MIME type is taken from the type's output_fields. Raises ValueError
+        for undeclared fields.
         """
         spec = _SPECS[self._model_type.value]
         field = next(
@@ -154,13 +129,7 @@ class BaseModelHandler(ABC):
         )
 
     def process(self, user_id: str, message_id: str, request: Any) -> Any:
-        """Validate the raw request dict and dispatch to _run().
-
-        Does not write to the results table. The caller is responsible for
-        persisting the result to whichever backing store is appropriate for
-        the execution context (the results table for API requests, or
-        neither for CLI use).
-        """
+        """Validate a request dictionary and run inference. Does not store the result."""
         spec = _SPECS[self._model_type.value]
         validated = spec.request_model.model_validate(request)
 
@@ -168,25 +137,18 @@ class BaseModelHandler(ABC):
 
     @abstractmethod
     def _run(self, user_id: str, message_id: str, request: Any) -> Any:
-        """Run one inference pass and return a Pydantic response model instance.
+        """Run inference. Return a response model instance.
 
-        user_id    -- authenticated caller identifier, used for logging and
-                      usage recording
-        message_id -- unique identifier for this job, used for logging and
-                      as part of the output key for binary outputs
-        request    -- validated request model instance, typed to the specific
-                      request class declared in MODEL_TYPES
+        user_id      caller identifier, for logging and usage
+        message_id   job identifier, used in output keys
+        request      request model instance of the type in MODEL_TYPES
         """
 
     def unload(self) -> None:
-        """Release model and processor from memory.
+        """Release the model and free GPU memory. The instance is unusable afterwards.
 
-        Clears self.model and self.processor, then runs gc and empties the
-        CUDA cache. Handlers that hold additional named references (self.pipe,
-        self.embedder, etc.) must override this method, call super().unload(),
-        then del their extra references before the super() call.
-
-        After unload() returns this instance must not be used for inference.
+        Handlers with further references (self.pipe, self.embedder) must
+        override this method and delete them before calling super().unload().
         """
         import gc
         import torch

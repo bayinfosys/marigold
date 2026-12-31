@@ -1,8 +1,4 @@
-"""What the platform is running on, and what it is doing.
-
-Read-only. The API sees no devices: the workers do, and report them
-(models/status.py).
-"""
+"""Platform status. Read-only. Hardware data is reported by workers (models/status.py)."""
 
 from fastapi import APIRouter, Request, Security
 from fastapi.responses import JSONResponse
@@ -15,7 +11,7 @@ router = APIRouter()
 
 @router.get("/status")
 async def status(request: Request):
-    """Whether the platform answers, and its version."""
+    """Return version, start time and database state. 503 if the database is unreachable."""
     state = request.app.state
 
     try:
@@ -35,9 +31,11 @@ async def status(request: Request):
 
 @router.get("/status/system")
 async def system(request: Request, user=Security(apikey_auth)):
-    """What a result depends on here: the version, the host's model
-    settings, and the hardware and libraries of the workers that are
-    running. It changes only when one of those does."""
+    """Return the configuration that determines results.
+
+    Version, host model settings, and hardware and libraries of the running
+    workers.
+    """
     state = request.app.state
     running = running_workers(state.table_backend, state.workers_table)
 
@@ -50,7 +48,7 @@ async def system(request: Request, user=Security(apikey_auth)):
 
 @router.get("/status/workers")
 async def workers(request: Request, user=Security(apikey_auth)):
-    """The workers that are running, and the model each holds."""
+    """Return the running workers and the model each has loaded."""
     state = request.app.state
 
     return JSONResponse(content=[

@@ -1,4 +1,4 @@
-"""Filesystem storage: keys resolve under one root directory."""
+"""Filesystem storage under a root directory."""
 
 import hashlib
 import os

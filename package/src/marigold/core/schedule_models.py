@@ -1,16 +1,6 @@
-"""
-core/schedule_models.py -- Marigold messaging contract.
+"""Queue message and lifecycle event schemas.
 
-Defines the message shape for every Marigold model queue, and the
-lifecycle events the worker and the API publish.
-
-Used by:
-  - api submission (message construction)
-  - models/worker.py (message parsing)
-  - models/standard_loader.py (lifecycle events)
-
-Top-level fields are Marigold routing and observability metadata.
-model_inputs is the payload passed verbatim to the model handler.
+Used by API submission, the worker and model loaders.
 """
 import logging
 import os
@@ -24,14 +14,10 @@ logger.setLevel(os.getenv("LOG_LEVEL", "INFO"))
 
 
 class MarigoldMessage(BaseModel):
-    """
-    Queue message body for every Marigold model queue.
+    """Message body of every model queue.
 
-    Top-level fields are consumed by Marigold infrastructure: routing,
-    logging and result storage.
-
-    model_inputs is opaque to Marigold -- it is passed verbatim to the
-    model handler. Keys and value types are model-specific.
+    model_inputs is passed to the model handler unchanged. Other fields are
+    used for routing, logging and result storage.
     """
 
     user_id: str
@@ -42,8 +28,7 @@ class MarigoldMessage(BaseModel):
 
 
 def make_job_id(message: MarigoldMessage) -> str:
-    """The results cache key for a message: its message_id, which is
-    already a hash of the request and unique per distinct request."""
+    """Return the results cache key of a message: its message_id."""
     return message.message_id
 
 
@@ -65,11 +50,9 @@ class EventType:
 
 
 class LifecycleEvent(BaseModel):
-    """A lifecycle event: a request, model or worker changing state.
+    """State change of a request, model or worker.
 
-    Published by the API's submission path and the worker, through a
-    NotificationBackend; LocalNotificationBackend stores each one as a
-    WorkerEvent row.
+    Published through a NotificationBackend and stored as a WorkerEvent.
     """
     event_type: str
     model_name: str

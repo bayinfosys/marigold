@@ -1,26 +1,14 @@
-"""Video-to-video transformation.
+"""Video-to-video transformation with diffusers pipelines. Returns an MP4.
 
-Takes a source video and returns a transformed video written to the output store.
+strength sets the deviation from the source. The number of output frames
+follows the number of input frames, which is limited by the
+max_input_frames setting (default 24).
 
-The source video is decoded to frames, passed to a video diffusion pipeline
-as conditioning, and the output frames are encoded to MP4. The strength
-parameter controls how much the pipeline deviates from the source.
-
-Uses diffusers DiffusionPipeline, which dispatches to the correct pipeline
-class for each model (VideoToVideoSDPipeline, CogVideoXVideoToVideoPipeline,
-etc.).
-
-Frame count: the output frame count is determined by the pipeline from the
-number of conditioning frames passed in. max_input_frames (a setting, default
-24) caps how many source frames are extracted before passing to the pipeline.
-Increase this for models with longer context windows; decrease it to reduce
-VRAM usage.
-
-Compatible models (non-exhaustive):
+Compatible models include:
     cerspense/zeroscope_v2_XL
     cerspense/zeroscope_v2_576w
-    Wan-AI/Wan2.1-Fun-14B-InP       (also handles vid2vid with strength)
-    THUDM/CogVideoX-5b              (via CogVideoXVideoToVideoPipeline)
+    Wan-AI/Wan2.1-Fun-14B-InP
+    THUDM/CogVideoX-5b
 """
 
 import logging
@@ -45,7 +33,7 @@ _DEFAULT_MAX_IN_FRAMES = 24
 
 
 def load_vid2vid(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-video via diffusers DiffusionPipeline."""
+    """Load a video-to-video pipeline."""
     return load_diffusion_pipeline(modelname, cache_dir)
 
 

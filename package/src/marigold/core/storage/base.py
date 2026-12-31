@@ -1,4 +1,4 @@
-"""Types, errors and key rules shared by every storage backend."""
+"""Storage types, errors and key validation."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,7 +11,7 @@ Data = Union[bytes, BinaryIO, Iterator[bytes]]
 
 
 class StorageError(Exception):
-    """Base class for every storage failure."""
+    """Base class of storage errors."""
 
 
 class ObjectNotFound(StorageError):
@@ -38,8 +38,7 @@ class ObjectStat:
 
 
 def validate_key(key: str) -> str:
-    """Keys are relative POSIX paths with no '..' segments. The same rules
-    apply to every backend, so a key valid on one is valid on all."""
+    """Validate a key: a relative POSIX path without '..' segments."""
     if not key or "\\" in key:
         raise InvalidKey(key)
 

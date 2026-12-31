@@ -1,7 +1,4 @@
-"""yaml parsing and database access for the model catalogue.
-
-The functions operate on the ModelCatalogueItem objects
-"""
+"""Model and application catalogue: models.yaml parsing and database access."""
 import json
 import yaml
 import logging
@@ -17,16 +14,9 @@ from marigold.core.messaging import QueueBackend
 logger = logging.getLogger(__name__)
 
 
-# Default input/output for each ModelType, applied when a models.yaml
-# entry doesn't specify them explicitly. An explicit input:/output: in
-# the yaml always wins -- this only fills gaps.
-#
-# INSTRUCT's "chat"/"chat" matches the existing convention in
-# examples/benchmark-llm/models.yaml. TEXT_EMBEDDING/IMAGE_EMBEDDING
-# follow marigold.core.enums.ModelModalities' vocabulary (text/image/embedding).
-# TTS, TXT2AUDIO, DEPTH, IMG2TXT, TXT2IMG below are reasonable guesses,
-# not drawn from an existing yaml entry -- worth confirming against
-# actual usage before relying on them.
+# Default (input, output) by model type, for models.yaml entries that omit
+# them.
+# TODO: verify TTS, TXT2AUDIO, DEPTH, IMG2TXT and TXT2IMG against usage.
 _DEFAULT_IO_BY_TYPE: dict[ModelType, tuple[str, str]] = {
     ModelType.INSTRUCT:        ("chat",  "chat"),
     ModelType.TEXT_EMBEDDING:  ("text",  "embedding"),
@@ -40,17 +30,11 @@ _DEFAULT_IO_BY_TYPE: dict[ModelType, tuple[str, str]] = {
 
 
 def load_catalogue_from_yaml(paths: list[str]) -> list[ModelCatalogueItem]:
-    """Read one or more models-*.yaml files into a flat catalogue list.
+    """Parse models.yaml files into a list of catalogue items.
 
-    Anchors and merge keys (<<: *template) are resolved by yaml.safe_load
-    itself -- no special handling needed for the _templates: block used
-    in the existing models-3060.yaml.
-
-    input/output are filled from _DEFAULT_IO_BY_TYPE when the yaml entry
-    doesn't specify them, keyed on the entry's type. An explicit
-    input:/output: in the yaml is never overridden.
-
-    Raises ValueError if two files declare the same (model_name, model_type).
+    YAML anchors and merge keys are supported. Missing input and output
+    values are set from _DEFAULT_IO_BY_TYPE. Raises ValueError on a duplicate
+    (name, type).
     """
     seen: dict[tuple[str, str], str] = {}
     items: list[ModelCatalogueItem] = []
@@ -85,7 +69,7 @@ def load_catalogue_from_yaml(paths: list[str]) -> list[ModelCatalogueItem]:
 
 
 def get_models_by_type(backend: DBBackend, table: str, model_type: ModelType) -> list[ModelCatalogueItem]:
-    """Fetch every catalogue entry of a given type."""
+    """Return the catalogue entries of a type."""
     items = list(backend.query(table, ModelCatalogueItem, type=str(model_type)))
 
     logger.debug("found %i items for %s", len(items), str(model_type))
@@ -94,7 +78,7 @@ def get_models_by_type(backend: DBBackend, table: str, model_type: ModelType) ->
 
 
 def get_all_models(backend: DBBackend, table: str):
-    """load all models from the database"""
+    """Return every model in the catalogue."""
     from marigold.core.enums import ModelType
 
     models = []
@@ -108,7 +92,7 @@ def get_all_models(backend: DBBackend, table: str):
 def get_model(
     backend: DBBackend, table: str, model_type: ModelType, model_name: str
 ) -> ModelCatalogueItem | None:
-    """Fetch a single catalogue entry by its full key."""
+    """Return the catalogue entry of a (type, name), or None."""
     return backend.get(table, ModelCatalogueItem, type=str(model_type), name=model_name)
 
 
@@ -118,12 +102,10 @@ def register_model(
     queue_backend: QueueBackend,
     item: ModelCatalogueItem,
 ) -> None:
-    """Make one cached model available to the API and the worker.
+    """Register a cached model with the API and worker.
 
-    The queue is created before the row, so any row the API can read
-    already has a queue to send to. The row is written afresh from
-    models.yaml, which clears a failure the worker recorded on it:
-    populating is how an operator retries a failed model.
+    Creates the queue, then the row. Overwriting the row clears a recorded
+    load failure.
     """
     queue_backend.create_queue(item.queue_name)
 
@@ -136,7 +118,7 @@ def register_model(
 def sync_applications(
     backend: DBBackend, table: str, items: list[ApplicationCatalogueItem]
 ) -> None:
-    """Make the application catalogue hold exactly these applications."""
+    """Replace the application catalogue with the given applications."""
     names = {item.name for item in items}
 
     for item in items:

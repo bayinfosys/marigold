@@ -1,16 +1,11 @@
-"""Load HuggingFace models from the model cache.
+"""Hugging Face model loaders.
 
-Used by:
-  - worker handlers at runtime (local_files_only=True by default)
-  - The cache-builder EC2 instance during cache population (local_files_only=False)
+Used by worker handlers (local_files_only=True) and by the cache builder
+(local_files_only=False). Loaders return a ModelLoaderResult.
 
-All loader functions must return a ModelLoaderResult. The processor field is
-None for loaders that produce a single pipeline object or use a library (e.g.
-sentence-transformers) that handles tokenisation internally.
-
-The standard_loader handles the common AutoTokenizer/AutoProcessor +
-AutoModel pattern. Model-type-specific loaders import the correct
-transformer classes and delegate to standard_loader.
+standard_loader() implements the tokenizer or processor plus model
+pattern. Loaders for specific model types select the transformers
+classes and call it.
 """
 import logging
 import os
@@ -35,12 +30,8 @@ class ModelNotFoundError(Exception):
 def env_flag(name: str, default: bool = False) -> bool:
     """Read a boolean environment variable.
 
-    Truthy: 1, true, yes, on (case-insensitive). Anything else set is
-    false. Absent or empty returns the default, so a caller-supplied
-    value survives an unset variable.
-
-    Used for HF_HUB_OFFLINE, a platform variable. Model settings reach
-    the loaders as a ModelSettings argument, not through the environment.
+    True for 1, true, yes and on, case-insensitive. Returns the default when
+    the variable is unset or empty.
     """
     raw = os.getenv(name, "").strip().lower()
 
@@ -51,12 +42,7 @@ def env_flag(name: str, default: bool = False) -> bool:
 
 
 def check_4bit(modelname: str, load_in_4bit: bool) -> None:
-    """Fail a 4-bit load on a worker with no CUDA device.
-
-    bitsandbytes quantises as the weights reach a GPU. Without one the
-    load fails here, with a message that names the cause, rather than
-    inside the library or by loading full-size weights instead.
-    """
+    """Raise if 4-bit loading is requested without a CUDA device. Required by bitsandbytes."""
     if load_in_4bit and not torch.cuda.is_available():
         raise RuntimeError(
             "'%s': load_in_4bit needs a GPU, and this worker has no CUDA device" % modelname
@@ -69,11 +55,7 @@ def check_4bit(modelname: str, load_in_4bit: bool) -> None:
 
 
 def get_max_memory() -> dict | None:
-    """Returns max_memory dict for device_map='auto', or None for CPU.
-
-    Iterates all available GPU devices. Uses usable VRAM (90% of free)
-    to leave headroom for activations and KV cache.
-    """
+    """Return max_memory for device_map='auto': 90% of free VRAM per GPU. None on CPU."""
     if not torch.cuda.is_available():
         return None
 
@@ -95,19 +77,13 @@ def get_max_memory() -> dict | None:
 
 @dataclass
 class ModelLoaderResult:
-    """Return type for all loader functions.
+    """Loader return value.
 
-    processor   -- tokenizer, image processor, or None. None is correct for
-                   loaders that use sentence-transformers (which handle
-                   tokenisation internally) or that return a single pipeline
-                   object such as a diffusers DiffusionPipeline.
+    processor   tokenizer or image processor. None for sentence-transformers
+                and pipeline objects.
+    model       model, pipeline or SentenceTransformer
 
-    model       -- the loaded model, pipeline, or SentenceTransformer instance.
-                   Always present.
-
-    BaseModelHandler.__init__ unpacks this into self.processor and self.model.
-    Handlers that need a named alias (e.g. self.pipe) assign it themselves
-    after calling super().__init__().
+    BaseModelHandler.__init__ assigns both to the handler.
     """
 
     processor: Any
@@ -120,11 +96,7 @@ class ModelLoaderResult:
 # ---------------------------------------------------------------------------
 
 def _pipeline_footprint(pipe) -> int:
-    """Memory footprint of a pipeline's denoising component.
-
-    DiT architectures expose .transformer; older unet architectures
-    expose .unet. Neither is guaranteed to exist.
-    """
+    """Return the memory footprint of a pipeline's transformer or unet. Zero if neither exists."""
     for attr in ("transformer", "unet"):
         component = getattr(pipe, attr, None)
         if component is None:
@@ -145,18 +117,17 @@ def load_diffusion_pipeline(
 ) -> ModelLoaderResult:
     """Load a diffusers DiffusionPipeline.
 
-    Shared by txt2img, txt2vid, img2vid and vid2vid. The pipeline class is
-    determined by the model config at load time, not by this function.
+    Used by txt2img, txt2vid, img2vid and vid2vid. The pipeline class is read
+    from the model config.
 
-    Three placement paths:
-      quantised   -- per-component .to(), since bitsandbytes leaves
-                     components on cpu when no device_map is given
-      multi-gpu   -- device_map="balanced"
-      single/cpu  -- .to(target)
+    Placement:
+      quantised     .to() per component
+      multiple GPUs device_map="balanced"
+      single GPU    .to(target)
 
-    device_map maps a component name to a device string, e.g.
-    {"transformer": "cuda:0", "text_encoder": "cuda:1"}. Components absent
-    from it default to cuda:0. Quantised path only.
+    device_map maps component names to devices, for example
+    {"transformer": "cuda:0", "text_encoder": "cuda:1"}. Applies to quantised
+    models only. Default: cuda:0.
     """
     from diffusers import DiffusionPipeline
 
@@ -220,19 +191,15 @@ def standard_loader(
     settings: ModelSettings,
     **model_kwargs
 ) -> ModelLoaderResult:
-    """Load a tokenizer/processor and a model using the from_pretrained pattern.
+    """Load a tokenizer or processor and a model with from_pretrained.
 
-    TokenizerClass and ModelClass should be HuggingFace Auto classes, e.g.
-    AutoTokenizer and AutoModelForCausalLM.
+    TokenizerClass and ModelClass are Hugging Face Auto classes.
 
-    settings is the ModelSettings resolved for the load. load_in_4bit
-    applies only to the model, not to the tokenizer; use_fast and
-    trust_remote_code apply to both; low_cpu_mem_usage applies to the
-    model.
+    Settings:
+      load_in_4bit, low_cpu_mem_usage   model
+      use_fast, trust_remote_code       model and tokenizer
 
-    Any additional keyword arguments (model_kwargs) are passed straight
-    through to ModelClass.from_pretrained(), e.g. attn_implementation.
-    They have no effect on the tokenizer load.
+    model_kwargs are passed to ModelClass.from_pretrained().
     """
     use_fast = bool(settings.use_fast)
     remote_code = bool(settings.trust_remote_code)
@@ -312,9 +279,7 @@ def standard_loader(
 
 
 def load_txt2audio(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-audio / music generation.
-    NB: there is no handler for this type yet.
-    """
+    """Load a text-to-audio model."""
     from transformers import AutoModelForTextToWaveform as M
     from transformers import AutoTokenizer as T
 

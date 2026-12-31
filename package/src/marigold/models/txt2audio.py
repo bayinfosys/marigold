@@ -1,31 +1,14 @@
-"""Text-to-audio generation: music and sound effects.
+"""Text-to-audio: music and sound effects.
 
-Takes a text prompt and returns a generated audio clip written to the output store.
+    Model                      Memory    Output
+    facebook/musicgen-small    ~2.5 GB   music, 32 kHz mono, up to 30 s
+    facebook/musicgen-medium   ~6 GB     music, 32 kHz mono, up to 30 s
+    cvssp/audioldm2            ~9 GB     music and effects, 16 kHz
+    cvssp/audioldm2-music                music, 16 kHz
 
-Two model families are supported:
-
-  facebook/musicgen-small   (300M)  -- music, 32kHz mono, up to 30s
-  facebook/musicgen-medium  (1.5B)  -- music, 32kHz mono, up to 30s
-  cvssp/audioldm2           (---)   -- music and sound effects, 16kHz, variable length
-
-MusicGen generates audio autoregressively at 50 tokens/second. The
-duration_seconds request field is converted to max_new_tokens. AudioLDM2
-is a latent diffusion model; duration_seconds maps directly to
-audio_length_in_s and num_inference_steps controls quality vs. speed
-(default 200, reduce to ~50 for faster CPU inference at lower quality).
-
-Both paths share the same WAV -> MP3 conversion utilities from tts.py.
-
-Memory guidance:
-  musicgen-small    ~2.5 GB
-  musicgen-medium   ~6 GB
-  audioldm2         ~9 GB
-
-Compatible models:
-    facebook/musicgen-small
-    facebook/musicgen-medium
-    cvssp/audioldm2
-    cvssp/audioldm2-music
+duration_seconds sets max_new_tokens for MusicGen (50 tokens per second)
+and audio_length_in_s for AudioLDM2. num_inference_steps sets AudioLDM2
+quality and speed (default 200).
 """
 
 import io
@@ -50,8 +33,7 @@ logger = logging.getLogger(__name__)
 # MusicGen generates 50 audio tokens per second of output.
 _MUSICGEN_TOKENS_PER_SECOND = 50
 
-# AudioLDM2 default inference steps. High quality but slow on CPU.
-# Override per-model with num_inference_steps in the model's settings.
+# AudioLDM2 inference steps. Override with the num_inference_steps setting.
 _AUDIOLDM2_DEFAULT_STEPS = 200
 
 
@@ -76,16 +58,10 @@ def _wave_to_mp3(wav_bytes: bytes) -> bytes:
 
 
 def load_txt2audio(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-audio / music generation.
+    """Load a MusicGen or AudioLDM2 model.
 
-    Supports two model families:
-      - facebook/musicgen-*: loaded via MusicgenForConditionalGeneration +
-        AutoProcessor. Output is a (batch, channels, samples) tensor at 32kHz.
-      - cvssp/audioldm2*: loaded via diffusers AudioLDM2Pipeline. Output is a
-        (samples,) numpy array at 16kHz.
-
-    Returns a ModelLoaderResult with processor=None for the AudioLDM2 path
-    (the pipeline carries its own processor internally).
+    facebook/musicgen-*   MusicgenForConditionalGeneration, AutoProcessor
+    cvssp/audioldm2*      AudioLDM2Pipeline; processor is None
     """
     T0 = clock()
 

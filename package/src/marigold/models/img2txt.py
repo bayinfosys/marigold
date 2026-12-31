@@ -1,13 +1,10 @@
 """Image-to-text: captioning, OCR, visual question answering.
 
-Takes an image (base64) and an optional text prompt, returns generated text.
-
-The request uses the Img2TxtRequest format. Clients submit a base64 image
-in the input field and an optional prompt. A minimal request with no prompt
-uses the DEFAULT_PROMPT below.
+Takes a base64 image and an optional prompt. The default is
+DEFAULT_PROMPT.
 
 Compatible models:
-    any AutoProcessor + AutoModelForVision2Seq (LLaVA, Idefics, PaliGemma, etc.)
+    any AutoProcessor + AutoModelForVision2Seq (LLaVA, Idefics, PaliGemma)
 """
 
 import logging
@@ -32,7 +29,7 @@ DEFAULT_PROMPT = "Describe this image."
 
 
 def load_img2txt(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Image-to-text: captioning, OCR, VQA."""
+    """Load an image-to-text model."""
     from transformers import AutoModelForImageTextToText as M
     from transformers import AutoProcessor as T
 
@@ -40,12 +37,11 @@ def load_img2txt(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoader
 
 
 def _build_hf_prompt(request: Img2TxtRequest) -> tuple:
-    """Extract images and build a HuggingFace-compatible prompt list from the request.
+    """Return (hf_prompt, images, prompt_text) from a request.
 
-    Returns (hf_prompt, images, prompt_text) where hf_prompt is the list passed
-    to processor.apply_chat_template, images is the list of PIL Images, and
-    prompt_text is the flat instruction string used as a fallback for
-    processors that have no chat template (e.g. PaliGemma2).
+    hf_prompt     messages for processor.apply_chat_template
+    images        PIL Images
+    prompt_text   plain prompt, for processors without a chat template
     """
     prompt_text = request.prompt or DEFAULT_PROMPT
 
@@ -97,9 +93,8 @@ class Img2TxtModel(BaseModelHandler):
                 )
                 raise
         else:
-            # No chat template on this processor (e.g. PaliGemma2) -- the
-            # model takes the instruction directly, not a templated
-            # conversation. The processor inserts image tokens itself.
+            # No chat template (e.g. PaliGemma2): pass the prompt directly.
+            # The processor inserts image tokens.
             logger.info(
                 "[%s/%s] '%s' has no chat template, using flat prompt",
                 user_id, message_id, self.modelname,

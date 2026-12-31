@@ -1,21 +1,13 @@
-"""Shared enumerations.
+"""Shared enumerations. No third-party imports.
 
-Importable without pulling in pydantic or any ML dependencies.
-All three enum classes must be kept in sync with:
-  - models.yaml  (type/mode strings)
-  - marigold.core.model_types  (what each ModelType is to a client)
+Values must match models.yaml and marigold.core.model_types.
 """
 
 from enum import Enum, StrEnum
 
 
 class ModelProvider(str, Enum):
-    """Provider of a model's weights.
-
-    Values are stable strings stored in models.yaml and used for dispatch
-    in the tools layer. Do not rename values without updating all models.yaml
-    entries.
-    """
+    """Provider of a model's weights. Values are stored in models.yaml; do not rename."""
 
     HUGGINGFACE = "huggingface"
     AWS_BEDROCK = "aws-bedrock"
@@ -24,12 +16,7 @@ class ModelProvider(str, Enum):
 
 
 class ModelType(StrEnum):
-    """Unique identifier for each task type.
-
-    Values are stable strings stored in the persistence layer,
-    environment variables, and models.yaml. Do not rename values
-    without a coordinated migration of all stored data.
-    """
+    """Model task type. Values are stored in the database and models.yaml; do not rename."""
 
     TEXT_EMBEDDING   = "text-embedding"
     IMAGE_EMBEDDING  = "image-embedding"
@@ -72,10 +59,10 @@ _EXTENSIONS = {
 
 
 class OutputMimeType(Enum):
-    """MIME types produced by model handlers.
+    """MIME types of model outputs.
 
-    storage says where an output field is kept: the object store
-    (binary types) or the results table (text and JSON types).
+    storage is the output's location: object store for binary types, results
+    table for text and JSON.
     """
 
     JSON        = "application/json"
@@ -108,12 +95,10 @@ class ModelModalities(Enum):
 
 
 class StatusCode(StrEnum):
-    """Why a job ended in error.
+    """Reason for a job error.
 
-    Stored in the results record and returned in the poll envelope. The
-    HTTP status of a poll is always 200 for a terminal job; this is how a
-    client distinguishes a request that failed from a model that cannot
-    run here.
+    Stored with the result and returned when polling. Distinguishes request
+    errors from model errors, since a poll of a failed job returns HTTP 200.
     """
 
     OK                = "ok"

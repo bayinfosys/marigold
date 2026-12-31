@@ -1,24 +1,16 @@
-"""Text evaluation models.
+"""Text classification scores.
 
-Handles two categories of text assessment model:
-
-Sequence classification -- scores text against a fixed label set. The output
-is a list of EvalScore with label and score fields. Compatible with sentiment,
-toxicity, topic classification, and similar models.
+Sequence classification returns label and score:
     unitary/toxic-bert
     distilbert-base-uncased-finetuned-sst-2-english
     cardiffnlp/twitter-roberta-base-sentiment
 
-Token classification -- identifies and scores labelled spans within text.
-The output is a list of EvalScore with entity_group, score, word, start,
-and end fields. Compatible with NER and PII detection models.
+Token classification returns entity_group, score, word, start and end:
     openai/privacy-filter
     dslim/bert-base-NER
     dslim/bert-large-NER
 
-Both categories share the same model type (text-eval), request model
-(EvalTextRequest), and model type. The caller distinguishes the
-two output shapes by the presence of entity_group vs label on each item.
+Both use model type text-eval and request model EvalTextRequest.
 """
 
 import logging
@@ -38,22 +30,12 @@ logger = logging.getLogger(__name__)
 
 
 def _is_token_classification(model) -> bool:
-    """Return True if the loaded model is a token classifier.
-
-    Token classifiers produce per-token logits decoded into spans.
-    Sequence classifiers produce per-sequence logits decoded into scores.
-    """
+    """Return True if the model is a token classifier."""
     return "TokenClassification" in type(model).__name__
 
 
 def load_text_eval(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Load a text evaluation model.
-
-    Tries AutoModelForTokenClassification first. Falls back to
-    AutoModelForSequenceClassification if the model does not support
-    token classification. This covers NER and sequence classifier
-    checkpoints without requiring the caller to specify the architecture.
-    """
+    """Load a token classification model, or a sequence classification model if unsupported."""
     from transformers import (AutoModelForSequenceClassification,
                               AutoModelForTokenClassification)
     from transformers import AutoTokenizer as T
@@ -128,11 +110,7 @@ class TextEvalModel(BaseModelHandler):
     def _run_token_classification(
         self, user_id: str, message_id: str, request: EvalTextRequest
     ) -> EvalResponse:
-        """Run token classification inference and return decoded spans.
-
-        Uses the transformers pipeline with aggregation_strategy='simple'
-        which merges B/I/E/S tokens into coherent entity spans.
-        """
+        """Return the labelled spans of a text. Tokens are merged into spans by the pipeline."""
         from transformers import pipeline as hf_pipeline
 
         T = clock()

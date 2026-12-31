@@ -1,16 +1,10 @@
-"""Application archives: writing, digesting and extracting them.
+"""Application archives: write, digest, extract.
 
-An archive is a .tar.gz of an application directory. This module turns
-a directory into an archive and an archive into an extracted tree in
-the cache. It knows nothing about application names or the installed
-index; marigold.cli.applications decides what those trees are.
+An archive is a .tar.gz of an application directory. It contains exactly
+the files in the application's manifest (marigold.cli.manifest).
 
-Archives are copied into the cache and extracted there, because
-containers mount the result and outlive the command that started them.
-
-Which files an archive holds is marigold.cli.manifest's decision: an archive
-holds exactly the files its application's manifest lists, and
-write_archive checks that before returning.
+Archives are copied to the cache and extracted there, because containers
+mount the extracted tree.
 """
 
 import hashlib
@@ -35,7 +29,7 @@ def is_archive(target: str) -> bool:
 
 
 def archive_digest(archive: Path) -> str:
-    """sha256 of an archive, read in chunks rather than in one piece."""
+    """Return the sha256 of an archive."""
     digest = hashlib.sha256()
 
     with open(archive, "rb") as f:
@@ -45,19 +39,13 @@ def archive_digest(archive: Path) -> str:
     return digest.hexdigest()
 
 
-# Every member and the gzip header carry this timestamp. Fixed, and not
-# taken from SOURCE_DATE_EPOCH, so a local build and a CI build agree
-# whatever their environments set.
+# Fixed timestamp for members and gzip header. SOURCE_DATE_EPOCH is ignored,
+# so that builds are identical in every environment.
 ARCHIVE_MTIME = 0
 
 
 def _member_filter(info: tarfile.TarInfo) -> tarfile.TarInfo:
-    """Strip host identity and time from archive members.
-
-    Ownership, timestamps and permission bits beyond the read/execute
-    distinction are the extracting host's business. An archive carrying
-    any of them has different bytes on every machine that builds it.
-    """
+    """Remove owner, timestamp and non-executable mode bits from archive members."""
     info.uid = info.gid = 0
     info.uname = info.gname = ""
     info.mtime = ARCHIVE_MTIME
@@ -66,15 +54,11 @@ def _member_filter(info: tarfile.TarInfo) -> tarfile.TarInfo:
 
 
 def write_archive(source: Path, archive: Path) -> int:
-    """Write an application directory as a .tar.gz. Returns the file count.
+    """Write an application directory as a .tar.gz. Return the file count.
 
-    Deterministic: one tree gives one set of bytes. Members are sorted
-    and carry no owner or time, and the gzip header holds no filename
-    and no time. The digest therefore identifies the content, which is
-    what the registry's immutability check compares.
-
-    Members are listed before the archive is opened, so an archive
-    written inside its own source directory never contains itself.
+    Output is deterministic: members are sorted, with fixed owner and time.
+    The file list is read before the archive is opened, so the archive can be
+    written inside its source directory.
     """
     if not (source / APPLICATION_CONFIG_NAME).exists():
         raise FileNotFoundError(f"no {APPLICATION_CONFIG_NAME} in {source}")
@@ -112,11 +96,10 @@ def write_archive(source: Path, archive: Path) -> int:
 
 
 def archive_manifest(archive: Path) -> str:
-    """The manifest of the application inside an archive, read in place.
+    """Return the manifest of an archive without extracting it.
 
-    Computed from the members without extracting them, by the same
-    rules as marigold.cli.manifest.manifest_text for a directory. An archive
-    holding one top-level directory is read from inside it.
+    Follows the rules of manifest_text(). A single top-level directory is
+    treated as the root.
     """
     with tarfile.open(archive) as tar:
         files = [member for member in tar.getmembers() if member.isfile()]
@@ -143,11 +126,7 @@ def archive_manifest(archive: Path) -> str:
 
 
 def extract_to(archive: Path, target: Path) -> Path:
-    """Extract an archive into target and return the application root.
-
-    For reading an archive's contents. Installation uses
-    extract_archive, which also copies the archive into the cache.
-    """
+    """Extract an archive into target. Return the application root."""
     with tarfile.open(archive) as tar:
         tar.extractall(target, filter="data")
 
@@ -155,11 +134,9 @@ def extract_to(archive: Path, target: Path) -> Path:
 
 
 def application_root(extracted: Path) -> Path:
-    """The application root inside an extracted archive.
+    """Return the application root in an extracted archive.
 
-    Archives are written both ways: files at the top level, or one
-    directory containing them (app-1.0/marigold.toml). Both resolve
-    here, so neither is an archiving error.
+    Accepts files at the top level, or in a single top-level directory.
     """
     if (extracted / APPLICATION_CONFIG_NAME).exists():
         return extracted
@@ -177,20 +154,11 @@ def application_root(extracted: Path) -> Path:
 
 
 def extract_archive(archive: Path) -> tuple[Path, Path, str, Path]:
-    """Copy an archive into the cache and extract it there.
+    """Copy an archive into the cache and extract it.
 
-    Returns (extraction directory, application root, digest, kept
-    archive). The first two differ when the archive holds one top-level
-    directory; uninstall removes the extraction directory, so both are
-    recorded.
-
-    Content-addressed: the same archive always resolves to the same
-    root, is extracted once, and stop/status/logs reach the tree start
-    used.
-
-    The cache location comes from marigold-host.toml alone: the
-    application config is inside the archive and cannot be read before
-    it exists.
+    Returns (extraction directory, application root, digest, cached
+    archive). Paths are content-addressed, so each archive is extracted
+    once. The cache location is read from marigold-host.toml.
     """
     cache_dir = cache_dir_from_system_config()
     ensure_cache_layout(cache_dir)
@@ -212,8 +180,8 @@ def extract_archive(archive: Path) -> tuple[Path, Path, str, Path]:
 
     try:
         with tarfile.open(kept) as tar:
-            # filter="data" refuses absolute paths, parent traversal,
-            # links pointing out of the tree, devices and setuid bits.
+            # filter="data" rejects absolute paths, parent traversal, external
+            # links, devices and setuid bits.
             tar.extractall(staging, filter="data")
         staging.rename(target)
     except Exception:

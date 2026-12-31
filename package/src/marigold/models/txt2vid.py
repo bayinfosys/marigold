@@ -1,24 +1,12 @@
-"""Text-to-video generation.
+"""Text-to-video generation with diffusers pipelines. Returns an MP4.
 
-Takes a text prompt and returns a video written to the output store.
+Requires a GPU. Expect several minutes per request for models of 2 to 5
+billion parameters.
 
-Uses diffusers DiffusionPipeline, which auto-dispatches to the correct
-pipeline class for each model family (CogVideoXPipeline, WanPipeline, etc.).
-The pipeline is stored as self.pipe, consistent with txt2img.
+Most video models require num_frames = 4k + 1 (49, 81, 97). The default
+of 49 is valid for all supported models.
 
-Video frames are exported to MP4 via imageio-ffmpeg. The output key 'video'
-in the response outputs dict contains the output reference.
-
-Video generation is significantly slower than image generation. Expect
-several minutes per request on a single GPU for 2-5B parameter models.
-Run this type on GPU instances only; CPU inference is not practical.
-
-Note on num_frames: many video DiT models require num_frames = 4k + 1
-(49, 81, 97, etc.). The request default of 49 is valid for all supported
-model families. Passing an invalid value raises an error from the pipeline
-before inference begins.
-
-Compatible models (non-exhaustive):
+Compatible models include:
     THUDM/CogVideoX-2b
     THUDM/CogVideoX-5b
     Wan-AI/Wan2.1-T2V-1.3B
@@ -46,7 +34,7 @@ _DEFAULT_NUM_STEPS = 50
 
 
 def load_txt2vid(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-video via diffusers DiffusionPipeline."""
+    """Load a text-to-video pipeline."""
     return load_diffusion_pipeline(modelname, cache_dir)
 
 
@@ -100,8 +88,7 @@ class Txt2VidModel(BaseModelHandler):
         result    = self.pipe(**pipe_kwargs)
         iduration = clock() - T
 
-        # result.frames is List[List[PIL.Image]] -- batch x frames
-        # take the first (and typically only) video in the batch
+        # result.frames is List[List[PIL.Image]]: batch, frames.
         frames = result.frames[0]
 
         logger.info(

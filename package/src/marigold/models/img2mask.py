@@ -1,6 +1,4 @@
-"""Image segmentation / mask generation.
-
-Takes an image and returns a segmentation mask written to the output store.
+"""Image segmentation. Returns a mask image.
 
 Compatible models:
     facebook/sam-vit-huge
@@ -28,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_img2mask(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Image segmentation / mask generation."""
+    """Load a segmentation model."""
     from transformers import AutoModelForMaskGeneration as M
     from transformers import AutoProcessor as T
 
@@ -75,8 +73,8 @@ class Img2MaskModel(BaseModelHandler):
             inputs["reshaped_input_sizes"].cpu(),
         )
 
-        # Collapse masks to a single-channel label image: each pixel takes
-        # the index of the highest-confidence mask at that location.
+        # Single-channel label image: each pixel is the index of its
+        # highest-confidence mask.
         mask_stack = masks[0].squeeze().cpu().numpy()  # (N, H, W)
         if mask_stack.ndim == 2:
             mask_stack = mask_stack[np.newaxis, ...]

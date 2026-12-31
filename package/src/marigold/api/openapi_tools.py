@@ -1,15 +1,11 @@
-"""An application's operations as tools.
+"""Conversion of OpenAPI operations to tool definitions.
 
-An application describes its HTTP API in an OpenAPI document. An
-operation there is one method on one path, such as POST /count-words.
-This module turns each into a tool definition, and a tool's arguments
-back into the HTTP request they stand for. It reads documents and makes
-no requests.
+Builds a tool definition from each operation of an application's OpenAPI
+document, and an HTTP request from a tool's arguments. Makes no requests.
 
-A tool's arguments are the operation's path and query parameters with
-the fields of its JSON body beside them, since a model fills in one flat
-object more reliably than a nested one. A body that is not an object, or
-that repeats a parameter's name, is one argument called `body`.
+Tool arguments are a flat object of path parameters, query parameters and
+JSON body fields. A body that is not an object, or that repeats a
+parameter name, is a single argument named `body`.
 """
 
 import json
@@ -25,12 +21,12 @@ SEPARATOR = "__"
 
 
 class ToolError(Exception):
-    """An operation that cannot be a tool, or arguments that do not fit it."""
+    """An operation cannot be a tool, or its arguments are invalid."""
 
 
 @dataclass(frozen=True)
 class OperationTool:
-    """One operation, as a tool and as an HTTP request."""
+    """An operation with its tool definition and HTTP request."""
 
     name: str
     title: str | None
@@ -45,7 +41,7 @@ class OperationTool:
     reads: bool                 # leaves what the application keeps as it was
 
     def request(self, arguments: dict) -> tuple[str, bytes | None]:
-        """(path with query, JSON body) for these arguments."""
+        """Return (path with query, JSON body) for the arguments."""
         rest = dict(arguments)
         path = self.path
 
@@ -55,7 +51,7 @@ class OperationTool:
 
             value = _text(rest.pop(name))
 
-            # A dot segment would turn the path into another operation's.
+            # Reject dot segments, which would change the path.
             if value in ("", ".", ".."):
                 raise ToolError(f"'{name}' cannot be '{value}'")
 
@@ -85,12 +81,12 @@ class OperationTool:
 
 
 def _text(value) -> str:
-    """A parameter's value as it is written in a URL."""
+    """Return a parameter value as URL text."""
     return value if isinstance(value, str) else json.dumps(value)
 
 
 def _resolve(node: dict, document: dict) -> dict:
-    """What a reference to a component stands for; anything else unchanged."""
+    """Resolve a component reference. Return other values unchanged."""
     seen = set()
 
     while "$ref" in node:
@@ -111,7 +107,7 @@ def _resolve(node: dict, document: dict) -> dict:
 
 
 def _self_contained(schema: dict, document: dict) -> dict:
-    """The schema with every definition it refers to under $defs."""
+    """Return the schema with referenced definitions under $defs."""
     definitions: dict = {}
 
     def walk(node):
@@ -139,7 +135,7 @@ def _self_contained(schema: dict, document: dict) -> dict:
 
 
 def _json_schema(content: dict | None) -> dict | None:
-    """The schema of the JSON form of a body or an answer, if it has one."""
+    """Return the JSON schema of a body or response, or None."""
     for media_type, entry in (content or {}).items():
         if media_type.partition(";")[0].strip() == "application/json":
             return entry.get("schema", {})
@@ -151,9 +147,11 @@ def _is_object(schema: dict) -> bool:
 
 
 def _reads(method: str, operation: dict) -> bool:
-    """Whether an operation only reads. Its tags say, `read` or `write`,
-    since a search is often a POST. With neither tag, a GET reads and
-    anything else may write."""
+    """Return True if an operation is read-only.
+
+    Determined by the `read` or `write` tag. Without either, GET is read-only
+    and other methods are not.
+    """
     tags = operation.get("tags", [])
 
     if "write" in tags:
@@ -163,8 +161,7 @@ def _reads(method: str, operation: dict) -> bool:
 
 
 def _output_schema(operation: dict, document: dict) -> dict | None:
-    """The answer's schema when it is an object, which is the one kind
-    every version of the protocol accepts."""
+    """Return the response schema if it is an object. Other types are not supported by every MCP version."""
     for status, response in sorted(operation.get("responses", {}).items()):
         if not str(status).startswith("2"):
             continue
@@ -183,12 +180,12 @@ def _tool(application: str, about: str | None, short_name: str, method: str, pat
     properties, required = {}, []
     places: dict[str, set] = {"path": set(), "query": set()}
 
-    # An operation's own parameter replaces a shared one of the same name.
+    # Operation parameters override path-level ones.
     parameters = [_resolve(p, document) for p in [*shared, *operation.get("parameters", [])]]
     parameters = {(p["in"], p["name"]): p for p in parameters}
 
     for (place, name), parameter in parameters.items():
-        # Headers and cookies are the platform's and the caller's business.
+        # Header and cookie parameters are not exposed.
         if place not in places:
             continue
 
@@ -254,11 +251,10 @@ def _tool(application: str, about: str | None, short_name: str, method: str, pat
 
 
 def _short_name(method: str, path: str, operation: dict) -> str:
-    """What to call an operation, in the characters a tool name allows.
+    """Return a valid tool name for an operation.
 
-    FastAPI makes an id from the function's name, the path and the
-    method: count_words_count_words_post. The function's name is enough.
-    An operation with no id is named after its method and path.
+    Uses the function name of a FastAPI-generated ID
+    (count_words_count_words_post). Without an ID, uses method and path.
     """
     place = re.sub(r"\W", "_", path)
     name = operation.get("operationId") or f"{method}{place}"
@@ -269,9 +265,11 @@ def _short_name(method: str, path: str, operation: dict) -> str:
 def operation_tools(
     application: str, about: str | None, offered: list[str] | None, document: dict
 ) -> tuple[list[OperationTool], list[str]]:
-    """The tools for the offered operations, and a problem for each that
-    has none. offered holds names or operation ids, and None is every
-    operation, in the document's order."""
+    """Return (tools, problems) for the offered operations.
+
+    offered lists function names or operation IDs. None selects every
+    operation, in document order.
+    """
     found = [
         (_short_name(method, path, operation), method, path, item.get("parameters", []), operation)
         for path, item in document.get("paths", {}).items()
@@ -279,7 +277,7 @@ def operation_tools(
         if method in METHODS
     ]
 
-    # Two functions of one name keep their full ids, which differ.
+    # Duplicate function names keep their full operation IDs.
     uses = Counter(name for name, *_ in found)
     operations = {}
     ids = {}

@@ -1,12 +1,7 @@
-"""Text-to-image generation.
+"""Text-to-image generation with diffusers pipelines.
 
-Takes a text prompt and returns a generated image written to the output store.
-
-Uses diffusers DiffusionPipeline. Compatible with any diffusers-compatible
-checkpoint. The pipeline is stored as both self.model (base class contract)
-and self.pipe (local alias used in _run).
-
-num_steps defaults to 10; set it in the model's settings in models.yaml.
+Default num_steps: 10. Set num_steps in the model's settings to change
+it.
 """
 
 import logging
@@ -31,16 +26,13 @@ logger = logging.getLogger(__name__)
 
 
 def _make_quant_config(modelname: str, quant_components: str) -> PipelineQuantizationConfig | None:
-    """Return a PipelineQuantizationConfig for 4-bit NF4 quantisation.
+    """Return a PipelineQuantizationConfig for 4-bit NF4.
 
-    Components are resolved in order:
-      1. diffusers_quant_components in the model's settings -- a
-         comma-separated list
-      2. Known model prefix table
-      3. Default: ["transformer"]
+    Components, by precedence: the diffusers_quant_components setting
+    (comma-separated), the table of known model prefixes, ["transformer"].
 
-    diffusers components (transformer, unet) receive DiffusersBitsAndBytesConfig.
-    transformers components (text_encoder*) receive TransformersBitsAndBytesConfig.
+    Diffusers components use DiffusersBitsAndBytesConfig, text encoders
+    TransformersBitsAndBytesConfig.
     """
     from diffusers import BitsAndBytesConfig as DiffusersBitsAndBytesConfig
     from transformers import \
@@ -90,12 +82,12 @@ def _make_quant_config(modelname: str, quant_components: str) -> PipelineQuantiz
 
 
 def load_txt2img(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Text-to-image via diffusers DiffusionPipeline.
+    """Load a text-to-image pipeline.
 
-    Applies 4-bit NF4 quantisation when the load_in_4bit setting is on,
-    which needs a GPU. Components are selected by _make_quant_config from
-    the diffusers_quant_components setting, and placed by the
-    diffusers_device_map setting, a JSON object.
+    Settings:
+      load_in_4bit                 4-bit NF4 quantisation. Requires a GPU
+      diffusers_quant_components   components to quantise
+      diffusers_device_map         component placement, a JSON object
     """
     settings = kwargs["settings"]
     load_in_4bit = bool(settings.load_in_4bit)

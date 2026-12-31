@@ -1,18 +1,17 @@
-"""Databases for applications: names, passwords and addresses.
+"""Application databases: names, credentials and addresses.
 
-An application with `database = true` has a database and a role of its
-own name on the `databases` server (docker-compose.databases.yaml),
-unless the shell that starts it sets MARIGOLD_APP_DATABASE to a database
-elsewhere. Either way its code sees one variable,
-MARIGOLD_APPLICATION_DATABASE_URL. The platform's own database is
-MARIGOLD_DATABASE_URL, which no application is given. The CLI works out
-the passwords and hands them to the containers; the database-setup
-container creates the role and the database.
+An application with `database = true` has a database and role of its own
+name on the `databases` server (docker-compose.databases.yaml).
+MARIGOLD_APP_DATABASE in the shell selects an external database instead.
 
-Passwords come from one key, made on first use and kept in the cache
-beside the server's data. Each is the key's HMAC of who it is for, so
-there is no list of them to store, and one reveals nothing about
-another.
+    MARIGOLD_APPLICATION_DATABASE_URL   application database, set in the
+                                        application's container
+    MARIGOLD_DATABASE_URL               platform database, not available
+                                        to applications
+
+Passwords are derived by HMAC from one key, stored in the cache beside
+the server's data. The database-setup container creates the role and
+database.
 """
 
 import hashlib
@@ -29,16 +28,16 @@ SCHEMES = ("postgresql://", "postgres://")
 KEY_NAME = "data/databases.key"
 HOST = "databases"
 
-# The server's administrator. Application names hold no underscore, so
-# none can be this.
+# Server administrator. The underscore prevents collision with application
+# names.
 ADMINISTRATOR = "marigold_admin"
 
 
 def external_url() -> str | None:
-    """The database elsewhere for the application being started, if any."""
+    """Return the external database URL of the application being started, or None."""
     value = os.environ.get(APP_DATABASE_ENV, "").strip()
 
-    # The value may hold a password, so the message leaves it out.
+    # Omit the value: it may contain a password.
     if value and not value.startswith(SCHEMES):
         raise ValueError(f"{APP_DATABASE_ENV} must be a connection string, starting postgresql://")
 
@@ -46,7 +45,7 @@ def external_url() -> str | None:
 
 
 def _key(cache_dir: Path) -> bytes:
-    """The key, created on first use and readable by its owner only."""
+    """Return the password key. Created on first use, readable by its owner only."""
     path = cache_dir / KEY_NAME
 
     try:
@@ -67,12 +66,12 @@ def password(cache_dir: Path, role: str) -> str:
 
 
 def server_env(cache_dir: Path) -> dict[str, str]:
-    """What the databases server and database-setup read."""
+    """Return the environment of the databases server and database-setup."""
     return {"MARIGOLD_DATABASES_PASSWORD": password(cache_dir, ADMINISTRATOR)}
 
 
 def application_env(cache_dir: Path, name: str) -> dict[str, str]:
-    """What one application's containers read."""
+    """Return the database environment of an application's container."""
     secret = password(cache_dir, name)
 
     return {

@@ -1,12 +1,10 @@
-"""Write the host config reference in docs/configuration.md from HostConfig.
+"""Generate the host config reference in docs/configuration.md.
 
-The tables between the markers in docs/configuration.md are generated:
-edit the Field descriptions in package/src/marigold/cli/host_config.py, then run
+Tables between the markers are generated from the field descriptions in
+package/src/marigold/cli/host_config.py.
 
     python scripts/config_doc.py           # rewrite the tables
-    python scripts/config_doc.py --check   # exit 1 if they are out of date
-
-Everything outside the markers is written by hand.
+    python scripts/config_doc.py --check   # exit 1 if out of date
 """
 
 import argparse
@@ -30,7 +28,7 @@ END = "<!-- host-config:end -->"
 
 
 def show(value) -> str:
-    """A default as it would be written in TOML."""
+    """Return a default value as TOML."""
     if value is None:
         return "unset"
 
@@ -59,7 +57,7 @@ def table(model: BaseModel) -> list[str]:
 
 
 def class_table(model_cls: type[BaseModel]) -> list[str]:
-    """A table for a model with no default instance, such as a list entry."""
+    """Return the table of a model without a default instance, such as a list entry."""
     lines = ["| Key | Default | Description |", "|---|---|---|"]
 
     for name, field in model_cls.model_fields.items():
@@ -70,7 +68,7 @@ def class_table(model_cls: type[BaseModel]) -> list[str]:
 
 
 def list_item_model(annotation) -> type[BaseModel] | None:
-    """The model in list[Model], or None."""
+    """Return the model in list[Model], or None."""
     if typing.get_origin(annotation) is list:
         (item,) = typing.get_args(annotation)
         if isinstance(item, type) and issubclass(item, BaseModel):

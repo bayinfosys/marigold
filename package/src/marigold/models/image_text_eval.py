@@ -1,12 +1,7 @@
-"""Image-text alignment evaluation.
+"""Image-text alignment.
 
-Encodes an image and a text string into a shared CLIP embedding space and
-returns their cosine similarity as a single EvalScore with label 'alignment'.
-Values close to 1.0 indicate strong alignment between the image content and
-the text description.
-
-Reuses the sentence-transformers loading path from image_embed, since
-CLIP-compatible models are already handled there.
+Returns the cosine similarity of the CLIP embeddings of an image and a
+text, as an EvalScore labelled 'alignment'.
 
 Compatible models:
     clip-ViT-B-32 (openai/clip-vit-base-patch32)

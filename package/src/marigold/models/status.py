@@ -1,4 +1,4 @@
-"""The worker's report that it is running, for GET /status."""
+"""Worker status reporting, for GET /status."""
 
 import logging
 import threading
@@ -14,12 +14,10 @@ logger = logging.getLogger(__name__)
 
 
 class StatusReporter:
-    """Writes a WorkerStatus every REPORT_INTERVAL seconds, and at once
-    when the model held changes.
+    """Write a WorkerStatus every REPORT_INTERVAL seconds and on model change.
 
-    A thread writes them, so a worker in a long inference still reports.
-    It has a connection of its own. A report that fails is logged and
-    never disturbs the worker.
+    Runs in a thread with its own database connection, so reports continue
+    during inference. Failures are logged and ignored.
     """
 
     def __init__(self, backend, table: str, environment: WorkerEnvironment):
@@ -34,7 +32,7 @@ class StatusReporter:
 
     @contextmanager
     def holding(self, entry: ModelCatalogueItem, load: dict):
-        """Report this model as held for the duration of the block."""
+        """Report a model as loaded for the duration of the block."""
         self._set({
             "type": entry.type.value,
             "name": entry.name,

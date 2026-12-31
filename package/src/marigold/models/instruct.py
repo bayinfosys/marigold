@@ -1,4 +1,4 @@
-"""Instruction-following / chat models.
+"""Instruction-following and chat models.
 
 Compatible models include:
     qwen/qwen2-0.5b-instruct
@@ -9,32 +9,24 @@ Compatible models include:
     tiiuae/falcon-7b-instruct
     llmware/bling-falcon-1b-0.1
 
-Tool calling
-------------
-request.tools is passed to apply_chat_template(tools=...) unless
-tool_choice is "none". Whether it has any effect depends on the model's
-own chat template; a template that ignores tools is not an error.
+Tool calling:
+    request.tools is passed to the chat template unless tool_choice is
+    "none". Templates without tool support ignore it. Hermes-style
+    <tool_call>{...}</tool_call> blocks are parsed from the output. Call
+    IDs are derived from the message ID, so cached results keep them.
+    Blocks that fail to parse remain in the content and are listed in
+    tool_call_errors.
 
-The generated text is parsed for Hermes-style <tool_call>{...}</tool_call>
-blocks, the convention Qwen2.5 and later and the Hermes-Pro family emit.
-Each call gets an id from gen_tool_call_id, derived from the message id,
-so a cached result carries the same ids every time it is read. A block
-that does not parse stays in the content, and its error is listed in
-tool_call_errors, so a malformed call is visible to the caller.
+Structured output:
+    response_format json_object requires valid JSON; json_schema also
+    validates it. One surrounding ``` fence is accepted. Invalid replies
+    raise OutputInvalidError (StatusCode.OUTPUT_INVALID). The prompt is
+    not modified.
 
-Structured output
------------------
-response_format of json_object or json_schema is checked after
-generation: the reply must parse as JSON (one surrounding ``` fence is
-tolerated) and, for json_schema, validate against the schema. A reply
-that fails raises OutputInvalidError, which the worker records with
-StatusCode.OUTPUT_INVALID. Nothing is added to the prompt: asking for
-JSON is the application's part.
-
-finish_reason
--------------
-"tool_calls" when the reply holds tool calls, "length" when generation
-stopped at max_tokens, "stop" otherwise.
+finish_reason:
+    tool_calls   the reply contains tool calls
+    length       max_tokens reached
+    stop         otherwise
 """
 
 import json
@@ -57,7 +49,7 @@ logger = logging.getLogger(__name__)
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL)
 
-# chat_template_kwargs may not override how the template is called
+# Arguments chat_template_kwargs must not override
 _RESERVED_TEMPLATE_KWARGS = {"tokenize", "add_generation_prompt", "return_tensors", "tools"}
 
 
@@ -66,13 +58,13 @@ class EmptyMessagesError(Exception):
 
 
 class OutputInvalidError(Exception):
-    """The reply does not match the requested response_format."""
+    """The reply does not match response_format."""
 
     status_code = StatusCode.OUTPUT_INVALID
 
 
 def load_instruct(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Instruction-following / chat models."""
+    """Load an instruction-following model."""
     from transformers import AutoModelForCausalLM as M
     from transformers import AutoTokenizer as T
     return standard_loader(T, M, modelname, cache_dir=cache_dir, **kwargs)
@@ -81,11 +73,10 @@ def load_instruct(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoade
 def parse_tool_calls(
     text: str, message_id: str
 ) -> tuple[str | None, list[InstructToolCall], list[str]]:
-    """Split Hermes-style tool call blocks out of generated text.
+    """Parse Hermes-style tool calls from generated text.
 
-    Returns (remaining content, tool calls, errors). A block that parses
-    is removed from the content and becomes a call with its id; one that
-    does not is left in the content, and its error is returned.
+    Returns (remaining content, tool calls, errors). Blocks that fail to
+    parse remain in the content.
     """
     calls: list[InstructToolCall] = []
     errors: list[str] = []
@@ -140,11 +131,10 @@ def check_response_format(content: str | None, response_format: ResponseFormat |
 
 
 def _template_message(m: InstructMessage) -> dict:
-    """An InstructMessage as the dict chat templates expect.
+    """Return an InstructMessage as a chat template dictionary.
 
-    Tool calls go in the nested {"type": "function", "function": {...}}
-    shape, with arguments as a dict: Qwen's templates accept it, and
-    Llama's accept nothing else.
+    Tool calls are nested under "function" with arguments as a dictionary, as
+    Llama templates require.
     """
     d = {"role": m.role, "content": m.content if m.content is not None else ""}
 
@@ -200,11 +190,8 @@ class InstructModel(BaseModelHandler):
             logger.error("[%s/%s] bad messages: '%s'", user_id, message_id, str(request.model_dump()))
             raise
         except ValueError:
-            # Some models do not have a built-in chat template. Fall back to
-            # a plain text merge of the message turns. Tool definitions are
-            # dropped in this path -- there is no template to place them in,
-            # and a model without a chat template is not a realistic
-            # tool-calling candidate regardless.
+            # Fallback for models without a chat template: concatenate the
+            # messages. Tool definitions are dropped.
             prompt_chain = [
                 "{role}: {content}".format(role=m.role, content=m.content)
                 for m in request.messages
@@ -296,8 +283,7 @@ class InstructModel(BaseModelHandler):
         for error in tool_call_errors:
             logger.warning("[%s/%s] %s", user_id, message_id, error)
 
-        # A turn that calls tools is not the final answer, so the
-        # requested format applies only to a reply without tool calls.
+        # response_format applies to replies without tool calls only.
         if not tool_calls:
             check_response_format(content, request.response_format)
 

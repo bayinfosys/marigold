@@ -1,27 +1,19 @@
-"""marigold.toml as a validated object.
+"""marigold.toml schema.
 
-An application config has five sections:
-
-    [application]  identity and contents: name, description,
-                   marigold_version, models_yaml, compose_files, requires, database,
-                   and the endpoint its code serves
-    [execution]    the application's containers: name, image, command
-    [environment]  variables for the application's own container, and for
+    [application]  name, description, marigold_version, models_yaml,
+                   compose_files, requires, database, endpoint
+    [execution]    container name, image, command
+    [environment]  variables for the application's container, and for
                    Open WebUI when the application adds it
-    [aliases]      the models the application takes as parameters, each
-                   with its initial value (marigold.core.aliases)
-    [evals]        for `application evaluate`: the operation that is
-                   called, and where the output is in its answer
+    [aliases]      model parameters with initial values
+                   (marigold.core.aliases)
+    [evals]        evaluated operation, output path, image
 
-Unknown sections and unknown keys are errors, so a misspelt key fails
-when the config is read. Host sections and earlier section names are
-rejected before validation by marigold.cli.config, with messages naming the
-change.
+Unknown sections and keys are errors. Host sections are rejected by
+marigold.cli.config before validation.
 
-Names are in PEP 503 normal form: lowercase letters and digits with
-single hyphens between them. A declared name must already be in that
-form. canonical_name() is for lookups, where a user typing
-'platform_model_test' means 'platform-model-test'.
+Names use PEP 503 normal form: lowercase letters and digits, separated by
+single hyphens. canonical_name() converts user input for lookups.
 """
 
 import re
@@ -48,18 +40,17 @@ _SEPARATORS = re.compile(r"[-_.]+")
 
 REGISTRY_SCHEMES = ("http://", "https://")
 
-# An instance answers on the network as app-<name>, and a host name's
-# parts are at most 63 characters.
+# Limit of a DNS label (63), less the 'app-' prefix.
 MAX_NAME_LENGTH = 59
 
 
 def canonical_name(name: str) -> str:
-    """PEP 503 normal form: lowercase; runs of '-', '_', '.' become one '-'."""
+    """Return the PEP 503 normal form of a name."""
     return _SEPARATORS.sub("-", str(name)).lower().strip("-")
 
 
 def check_name(name: str) -> str:
-    """A declared name, unchanged, or an error giving its normal form."""
+    """Return a valid declared name. Raise with its normal form otherwise."""
     name = str(name)
 
     if len(name) > MAX_NAME_LENGTH:
@@ -80,12 +71,10 @@ def check_name(name: str) -> str:
 
 
 def parse_requirement(text: str) -> tuple[str | None, Requirement]:
-    """Split a requires entry into (registry base URL or None, requirement).
+    """Split a requires entry into (registry URL or None, requirement).
 
-    'platform-model-test>=0.1' resolves through the configured
-    registries. 'https://host/path/summariser==0.2.0' names the registry
-    at 'https://host/path/'. Names contain no '/', so splitting at the
-    last '/' is unambiguous.
+        platform-model-test>=0.1                  configured registries
+        https://host/path/summariser==0.2.0       registry https://host/path/
     """
     text = str(text).strip()
     base = None
@@ -116,7 +105,7 @@ class _Section(BaseModel):
 
 
 class EndpointSection(Endpoint):
-    """[application.endpoint]: an Endpoint in which unknown keys are errors."""
+    """The [application.endpoint] section. Unknown keys are errors."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -149,8 +138,10 @@ class ApplicationSection(_Section):
     @field_validator("database", mode="before")
     @classmethod
     def _database(cls, value):
-        """A connection string holds a password and names one host's
-        server, and marigold.toml is published with the application."""
+        """Reject connection strings.
+
+        They contain credentials and marigold.toml is published.
+        """
         if isinstance(value, str) and value.startswith(SCHEMES):
             raise ValueError(
                 "write database = true here, and give the connection string "
@@ -160,8 +151,7 @@ class ApplicationSection(_Section):
 
     @model_validator(mode="after")
     def _database_name(self):
-        """The database is named after the application, so its data is
-        found again wherever the application's folder is."""
+        """Require a name: the database is named after the application."""
         if self.database and not self.name:
             raise ValueError("database = true needs name")
         return self
@@ -183,8 +173,7 @@ class ApplicationSection(_Section):
 
 
 def version_note(written_for: str | None, installed: str) -> str | None:
-    """What to tell someone installing an application written for another
-    minor version of marigold, or None when there is nothing to say."""
+    """Return a notice if the application targets another minor version of marigold, or None."""
     if written_for is None or Version(written_for).release[:2] == Version(installed).release[:2]:
         return None
 
@@ -217,7 +206,7 @@ class ApplicationConfig(_Section):
 
 
 def validate_application_config(data: dict, source) -> ApplicationConfig:
-    """Validate a parsed marigold.toml; errors name the file and the key."""
+    """Validate a parsed marigold.toml. Errors name the file and key."""
     try:
         config = ApplicationConfig.model_validate(data)
     except ValidationError as e:

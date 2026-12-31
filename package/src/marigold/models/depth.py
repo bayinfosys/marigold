@@ -1,6 +1,4 @@
-"""Monocular depth estimation.
-
-Takes a single image and returns a depth map written to the output store.
+"""Monocular depth estimation. Returns a depth map.
 
 Compatible models:
     facebook/dpt-dinov2-small-kitti
@@ -25,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def load_depth(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Monocular depth estimation."""
+    """Load a depth estimation model."""
     from transformers import AutoImageProcessor as T
     from transformers import AutoModelForDepthEstimation as M
 

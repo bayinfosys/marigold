@@ -1,31 +1,15 @@
-"""Worker loop for Marigold model inference tasks.
+"""Inference worker.
 
-Three concerns, one per component.
+resident_model   context manager: load a model, check that it fits in
+                 VRAM, yield it, unload it. Load failures raise
+                 ModelLoadError; errors during use propagate.
+QueueRunner      process one queue with a loaded model, until the queue
+                 has been empty for idle_timeout seconds.
+ModelScheduler   read the catalogue on each sweep, select the model to
+                 load, and record load failures.
 
-resident_model
---------------
-Residency. A context manager that loads a model, verifies it fits in
-VRAM, yields it, and unloads it on the way out. Acquisition and release
-share one scope, so a failure at any point after the weights land still
-unloads them. Load failure leaves the scope as ModelLoadError; anything
-raised while the model is in use propagates unchanged.
-
-QueueRunner
------------
-Drainage. One model, one queue. Receives a model it did not load and
-does not own. Polls until idle_timeout seconds have elapsed since the
-last message, then returns. idle_timeout=-1 polls indefinitely.
-
-ModelScheduler
---------------
-Scheduling. Reads the catalogue each sweep, decides which model should be
-resident, and owns the policy for one that cannot be. A model added while
-this process runs is picked up on the next sweep, and a failure it records
-survives its own restart.
-
-The worker has no knowledge of why a job was submitted -- whether it came
-from a direct API call. It writes the result to
-results_cache and publishes lifecycle events.
+Results are written to the results cache. Lifecycle events are published
+for each request and model load.
 """
 
 import json
@@ -68,11 +52,10 @@ IDLE_TIMEOUT = int(os.getenv("IDLE_TIMEOUT", "180"))
 
 
 class ModelLoadError(Exception):
-    """A model could not be made resident.
+    """A model could not be loaded.
 
-    Distinct from an error raised while a resident model is in use: the
-    scheduler marks the catalogue row failed for this one and keeps
-    sweeping for the other.
+    The scheduler marks the catalogue row as failed. Errors raised during
+    inference do not have this effect.
     """
 
 
@@ -82,11 +65,7 @@ class ModelLoadError(Exception):
 
 
 class LifecyclePublisher:
-    """Publishes LifecycleEvents for one model. Never raises.
-
-    Holds the fields every event for this model carries, so residency and
-    drainage emit identical envelopes without sharing an object.
-    """
+    """Publish lifecycle events for one model. Never raises."""
 
     def __init__(
         self,
@@ -139,27 +118,19 @@ def resident_model(
     publisher: LifecyclePublisher,
     host_settings: HostModelSettings,
 ) -> Iterator[Any]:
-    """Make entry's model resident for the duration of the block.
+    """Load a model for the duration of the block.
 
-    The load is three steps: resolve the model's settings from the
-    loader defaults, the entry and host_settings, apply them to the
-    environment and log them with their sources; construct the handler;
-    check the weights fit in VRAM.
+    Steps: resolve settings from loader defaults, the catalogue entry and
+    host_settings; construct the handler; verify that the weights are in
+    VRAM. Allocated memory is released on failure and on exit.
 
-    The load ends in one event. MODEL_LOADED carries the settings with
-    their sources, the footprint, the dtype, the bytes on each device
-    and the bytes off the GPU; on a worker with no CUDA device the
-    placement is the footprint on "cpu". MODEL_LOAD_FAILED carries what
-    the load reached and the error.
+    Publishes one event:
 
-    Yields the model and the MODEL_LOADED payload.
+    MODEL_LOADED        settings with sources, footprint, dtype, bytes per
+                        device, bytes off the GPU
+    MODEL_LOAD_FAILED   state reached, error
 
-    Raises ModelLoadError if any step fails, having already released
-    whatever was allocated, so a setting that cannot be applied fails
-    this model and no other. The VRAM check failing is an ordinary exit
-    from this scope: the weights that landed before it ran are unloaded
-    on the way out, which is what stops one oversized model from
-    crowding out every model after it.
+    Yields (model, MODEL_LOADED payload). Raises ModelLoadError.
     """
     publisher.publish(EventType.MODEL_LOADING)
 
@@ -223,7 +194,7 @@ def _heartbeat(
     visibility_timeout: int,
     stop: threading.Event,
 ) -> None:
-    """Extend queue visibility timeout periodically until stop is set."""
+    """Extend the message visibility timeout periodically until stop is set."""
     interval = max(1, visibility_timeout - _HEARTBEAT_BUFFER)
 
     while not stop.wait(timeout=interval):
@@ -240,29 +211,25 @@ def _heartbeat(
 
 
 class QueueRunner:
-    """Drain one queue using a model that is already resident.
+    """Process one queue with a loaded model.
 
-    Polls until idle_timeout seconds have elapsed since the last message,
-    then returns. idle_timeout=-1 polls indefinitely.
-
-    The model is borrowed. Loading and unloading belong to resident_model,
-    so an exception escaping run() leaves the caller's context manager to
-    release it.
+    Returns when the queue has been empty for idle_timeout seconds. Does not
+    load or unload the model.
 
     Args:
-        model:                A loaded model handler.
-        entry:                Catalogue row for that model.
+        model:                Loaded model handler.
+        entry:                Catalogue row of the model.
         queue_backend:        QueueBackend implementation.
-        publisher:            LifecyclePublisher for this model.
-        results_cache:        ResultsCache for direct result writes.
+        publisher:            LifecyclePublisher of the model.
+        results_cache:        ResultsCache for results.
         power_sampler:        Shared PowerSampler, owned by the caller.
-        visibility_timeout:   Seconds to hide a dequeued message.
-        worker_id:            Stable identity of this process.
-        hostname:             Host this process runs on.
-        idle_timeout:         Seconds to keep polling after the queue
-                              empties. -1 means poll indefinitely.
-        cpu_offload_bytes:    Model bytes off the GPU at load, recorded
-                              with each request's usage.
+        visibility_timeout:   Seconds a dequeued message stays hidden.
+        worker_id:            Worker identifier.
+        hostname:             Host name of the process.
+        idle_timeout:         Seconds to wait on an empty queue. -1 waits
+                              indefinitely.
+        cpu_offload_bytes:    Model bytes off the GPU at load, recorded with
+                              usage.
     """
 
     def __init__(
@@ -332,10 +299,9 @@ class QueueRunner:
     # -----------------------------------------------------------------------
 
     def _get_message(self) -> tuple[MarigoldMessage | None, str | None]:
-        """Dequeue one message and parse it as a MarigoldMessage.
+        """Dequeue and parse one message.
 
-        Malformed messages are deleted immediately and (None, None)
-        returned.
+        Deletes malformed messages and returns (None, None).
         """
         payload, receipt_handle = self.queue_backend.receive(
             self.queue, self.visibility_timeout
@@ -364,7 +330,7 @@ class QueueRunner:
         self, msg: MarigoldMessage, error: str,
         code: StatusCode = StatusCode.INFERENCE_FAILED,
     ) -> None:
-        """Write an error result and publish the matching event."""
+        """Store an error result and publish the event."""
         self.results_cache.write_error(msg.user_id, msg.message_id, error, code)
         self.publisher.publish(
             EventType.REQUEST_ERROR,
@@ -373,11 +339,10 @@ class QueueRunner:
         )
 
     def _process_message(self, msg: MarigoldMessage) -> None:
-        """Run inference for one message and write results.
+        """Run inference for one message and store the result.
 
-        Routing errors, validation failures and inference exceptions are
-        all caught and reported as REQUEST_ERROR. The message is always
-        deleted by the caller after this method returns.
+        Routing, validation and inference errors are reported as REQUEST_ERROR.
+        The caller deletes the message.
         """
         self.publisher.publish(
             EventType.REQUEST_PROCESSING,
@@ -466,14 +431,10 @@ class QueueRunner:
     # -----------------------------------------------------------------------
 
     def run(self) -> None:
-        """Poll the queue and process messages until idle_timeout elapses.
+        """Process messages until idle_timeout elapses.
 
-        WORKER_IDLE is published once when the queue empties, not on
-        every empty poll: each event is a stored row.
-
-        An empty poll that does not end the run is followed by a sleep of
-        _POLL_INTERVAL, since the queue's receive returns at once when
-        the queue is empty.
+        Publishes WORKER_IDLE once per idle period. Sleeps _POLL_INTERVAL after
+        an empty poll, because receive() does not block.
         """
         self.publisher.publish(EventType.WORKER_STARTED)
         last_message_at = time.monotonic()
@@ -518,34 +479,26 @@ class QueueRunner:
 
 
 class ModelScheduler:
-    """Decide which model is resident, and handle the ones that cannot be.
+    """Select, load and run models.
 
-    Each sweep reads the catalogue, creates any queue it has not created
-    before, drains the queues of models an earlier sweep marked failed,
-    then makes the deepest non-empty queue's model resident and hands it
-    to a QueueRunner.
-
-    The catalogue is read rather than injected, so a model added while
-    this process runs is picked up on the next sweep and a failure this
-    process records survives its own restart.
+    Each sweep reads the catalogue, creates missing queues, fails the queued
+    requests of failed models, and runs the model with the deepest queue.
+    Catalogue changes take effect on the next sweep.
 
     Args:
         catalogue_backend:    DBBackend holding the model catalogue.
         catalogue_table:      Catalogue table name.
-        queue_backend:        Shared QueueBackend instance.
-        notification_backend: Shared NotificationBackend instance.
-        visibility_timeout:   Passed to each QueueRunner.
+        queue_backend:        Shared QueueBackend.
+        notification_backend: Shared NotificationBackend.
+        visibility_timeout:   Passed to QueueRunner.
         topic:                Notification topic name.
-        results_cache:        ResultsCache for direct result writes.
-        idle_timeout:         Passed to each QueueRunner. Default 0 so the
-                              runner returns on an empty queue and the
-                              next model can be loaded promptly.
+        results_cache:        ResultsCache for results.
+        idle_timeout:         Passed to QueueRunner. Default 0: return as
+                              soon as the queue is empty.
         sweep_interval:       Seconds to sleep when every queue is empty.
         worker_id:            Overrides MARIGOLD_WORKER_ID and hostname.
-        host_settings:        The host's [models], resolved against each
-                              entry at its load.
-        reporter:             Told which model is held. None reports
-                              nothing.
+        host_settings:        [models] from the host config.
+        reporter:             StatusReporter for the loaded model, or None.
     """
 
     def __init__(
@@ -593,7 +546,7 @@ class ModelScheduler:
     # -----------------------------------------------------------------------
 
     def _catalogue(self) -> list[ModelCatalogueItem]:
-        """Read the catalogue fresh, failed entries included."""
+        """Return the catalogue entries, including failed ones."""
         return get_all_models(self.catalogue_backend, self.catalogue_table)
 
     def _publisher_for(self, entry: ModelCatalogueItem) -> LifecyclePublisher:
@@ -608,11 +561,10 @@ class ModelScheduler:
         )
 
     def _ensure_queues(self, catalogue: list[ModelCatalogueItem]) -> None:
-        """Create the queue for any entry this process has not seen.
+        """Create missing queues.
 
-        Queue creation belongs to whatever writes the catalogue row. This
-        is repair: it makes the invariant true again for a row that
-        arrived by another route, at one statement per queue per process.
+        Normally created with the catalogue row. Runs once per queue and
+        process.
         """
         for entry in catalogue:
             if entry.queue_name in self._known_queues:
@@ -622,10 +574,9 @@ class ModelScheduler:
             self._known_queues.add(entry.queue_name)
 
     def _mark_failed(self, entry: ModelCatalogueItem, reason: str) -> None:
-        """Record a load failure against the catalogue row.
+        """Store a load failure in the catalogue row.
 
-        The API reads this to reject further submissions with 409, and the
-        next sweep reads it to drain anything queued in the meantime.
+        The API then rejects submissions with 409.
         """
         self.catalogue_backend.save(
             self.catalogue_table,
@@ -634,16 +585,11 @@ class ModelScheduler:
         logger.warning("marked '%s/%s' failed: %s", entry.type.value, entry.name, reason)
 
     # -----------------------------------------------------------------------
-    # Draining a queue whose model cannot load
+    # Queues of failed models
     # -----------------------------------------------------------------------
 
     def _fail_queue(self, entry: ModelCatalogueItem, error: str) -> None:
-        """Drain entry's queue, writing an error result for each message.
-
-        Without this, whatever was queued before the load failed is never
-        touched again: no error, no deletion, permanently invisible to
-        the client that submitted it.
-        """
+        """Store an error result for every queued request of a failed model."""
         publisher = self._publisher_for(entry)
         drained = 0
 
@@ -687,7 +633,7 @@ class ModelScheduler:
     def _pick_entry(
         self, entries: list[ModelCatalogueItem]
     ) -> ModelCatalogueItem | None:
-        """Return the entry with the deepest queue, or None if all empty."""
+        """Return the entry with the deepest queue, or None if all are empty."""
         if not entries:
             return None
 
@@ -701,7 +647,7 @@ class ModelScheduler:
     # -----------------------------------------------------------------------
 
     def run(self) -> None:
-        """Sweep queues, load, drain, unload, repeat indefinitely."""
+        """Run the scheduling loop. Does not return."""
         logger.info("ModelScheduler starting")
 
         serving: set[str] = set()
@@ -765,10 +711,8 @@ class ModelScheduler:
                     self._mark_failed(entry, str(e))
 
                 except Exception as e:
-                    # A resident model that dies mid-drain says nothing
-                    # about the model: the queue backend going away would
-                    # do this to every model in turn, and marking each one
-                    # failed would disable the catalogue over a few sweeps.
+                    # Do not mark the model as failed: the cause may be
+                    # external, such as the loss of the queue backend.
                     logger.exception("runner for '%s' died: %s", entry.name, e)
 
         finally:

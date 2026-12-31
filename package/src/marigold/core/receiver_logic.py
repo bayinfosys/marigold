@@ -22,29 +22,17 @@ def handle_submission(
     results_cache: ResultsCache,
     topic: str,
 ) -> tuple[int, dict]:
-    """Validate, deduplicate, and enqueue a model request.
+    """Validate, deduplicate and enqueue a request.
 
-    model_type comes from the route that was called -- it is not derived
-    from model_name, since the catalogue key is (model_type, model_name)
-    together, not name alone.
+    message_id is a hash of the model type and the body, which includes the
+    model name. The type is included because several types share a request
+    schema.
 
-    The message_id is a hash of the type and the body, and the body names
-    the model. The type is in it because several types take the same body:
-    an image for one model is a different job as image-embedding and as
-    image-eval.
+    Stored results are returned without creating a job, except errors, which
+    are resubmitted. Returns 409 for models that failed to load; no result
+    record is created.
 
-    A model the worker has failed to load is rejected with 409 rather
-    than queued. 409 says the request conflicts with the state of the
-    resource and the client can choose another model; 5xx is the
-    retryable range by convention, and retrying is futile here until an
-    operator intervenes. No results record is written for a rejected
-    submission, so a later status poll on that message_id returns 404.
-
-    A stored result is returned in place of a new job, except an error:
-    a request repeated after a failure is submitted again, so a model
-    fixed since then receives it.
-
-    TODO: define a pydantic object for response
+    TODO: define a response model.
     """
     model_name = body.get("model")
     if not model_name:
@@ -115,9 +103,9 @@ def handle_status(
     message_id: str,
     results_cache: ResultsCache,
 ) -> tuple[int, dict]:
-    """Get the status of a message from the cache
+    """Return the status of a job from the results cache.
 
-    TODO: define a pydantic object for this response
+    TODO: define a response model.
     """
     full_id = "API#" + message_id
     status = results_cache.get_status(user_id, full_id)
@@ -141,8 +129,7 @@ def handle_delete(
     message_id: str,
     results_cache: ResultsCache,
 ) -> tuple[int, dict]:
-    """Delete a message from the cache
-    """
+    """Delete a job from the results cache."""
     full_id = "API#" + message_id
     results_cache.delete(user_id, full_id)
     return 200, {"status": "ok", "message": "deleted", "message_id": message_id}
