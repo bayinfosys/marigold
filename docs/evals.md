@@ -51,7 +51,7 @@ embedding = ["acme/embed-a", "acme/embed-b"]
 |---|---|
 | `operation` | API operation that accepts a row |
 | `output` | path of the output in the response. `items.id` selects the `id` of every item; `choices.0.content` selects the content of the first choice |
-| `aliases` | models to evaluate for each [alias](building.md#aliases). Default: every model of the alias's type in `models.yaml`, or on the platform when `models.yaml` has none |
+| `aliases` | models to evaluate for each [alias](building.md#aliases). Can include models of different types. Default: every model of the type of the alias's initial model |
 | `image` | replacement for the `marigold-evals` image |
 
 The operation must have a field with the name of each alias.
@@ -116,7 +116,7 @@ marigold application evaluate [options] <name>
 | Option | Description |
 |---|---|
 | `--dataset NAME` | dataset to run; repeatable |
-| `--alias ALIAS=VALUE` | model, or model type, for an alias; repeatable |
+| `--alias ALIAS=VALUE` | model, model type, or type/name for an alias; repeatable |
 | `--limit N` | submit the first N rows. All documents are loaded |
 | `--add-data FILE` | additional `data.toml`; repeatable |
 | `--add-models FILE` | additional `models.yaml`; repeatable |

@@ -29,7 +29,7 @@ from pydantic import (
     model_validator,
 )
 
-from marigold.core.aliases import Alias, EvalsSection
+from marigold.core.aliases import Aliases, EvalsSection
 from marigold.core.instances import Endpoint
 
 from .databases import SCHEMES
@@ -195,7 +195,7 @@ class ApplicationConfig(_Section):
     application: ApplicationSection = Field(default_factory=ApplicationSection)
     execution: ExecutionSection = Field(default_factory=ExecutionSection)
     environment: dict[str, str | int | float | bool] = {}
-    aliases: dict[Alias, str] = {}
+    aliases: Aliases = {}
     evals: EvalsSection = Field(default_factory=EvalsSection)
 
     @model_validator(mode="after")

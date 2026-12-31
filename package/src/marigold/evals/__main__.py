@@ -13,7 +13,7 @@ import yaml
 
 from pydantic import ValidationError
 
-from marigold.core.aliases import EvalsSection
+from marigold.core.aliases import EvalsSection, ModelKey, ModelReference, read_aliases
 from marigold.evals import plan
 from marigold.evals.application import Application, RequestFailed, SetupError
 from marigold.evals.run import run
@@ -26,10 +26,16 @@ def say(message: str):
     print(f"marigold: {message}", file=sys.stderr, flush=True)
 
 
+def assignment(text: str) -> tuple[str, ModelReference]:
+    """Parse ALIAS=VALUE."""
+    alias, _, value = text.partition("=")
+    return alias, ModelReference.model_validate(value)
+
+
 def parse_arguments(arguments: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m marigold.evals", description=__doc__)
     parser.add_argument("--dataset", action="append", default=[], metavar="NAME")
-    parser.add_argument("--alias", action="append", default=[], metavar="ALIAS=VALUE")
+    parser.add_argument("--alias", action="append", default=[], metavar="ALIAS=VALUE", type=assignment)
     parser.add_argument("--limit", type=int, metavar="N")
     parser.add_argument("--add-data", action="append", default=[], metavar="FILE", type=Path)
     parser.add_argument("--add-models", action="append", default=[], metavar="FILE", type=Path)
@@ -75,13 +81,13 @@ def evaluate(options: argparse.Namespace) -> int:
     except httpx.HTTPError as e:
         raise SetupError(f"the platform does not answer at {base} ({e}); run: marigold platform start") from None
 
-    catalogue = {(model["type"], model["name"]): model for model in models if not model["failed_reason"]}
+    catalogue = {ModelKey(model["type"], model["name"]): model for model in models if not model["failed_reason"]}
 
     own_files = [APPLICATION / file for file in declared.get("models_yaml", ["models.yaml"])]
     own = plan.declared_models([*filter(Path.exists, own_files), *options.add_models])
-    aliases = config.get("aliases", {}) or ({} if has_api else plan.only_models(own))
+    aliases = read_aliases(config.get("aliases", {})) or ({} if has_api else plan.only_models(own))
     choice = plan.candidates(aliases, section.aliases, options.alias, own, list(catalogue))
-    absent = sorted({model for keys in choice.values() for type, model in keys if (type, model) not in catalogue})
+    absent = sorted({key.name for keys in choice.values() for key in keys if key not in catalogue})
 
     if absent:
         say(f"skipped, not on the platform or failed to load: {', '.join(absent)}. "

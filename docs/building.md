@@ -276,11 +276,15 @@ embedding = "sentence-transformers/all-minilm-l6-v2"
 reranker = "text-similarity"
 ```
 
-| Value | Example | Model |
+| Value | Example | Matches |
 |---|---|---|
-| name | `baai/bge-m3` | the named model |
-| type | `text-similarity` | the first model of the type in `models.yaml`, or on the platform when there is none |
-| type and name | `text-embedding/openai/clip-vit-base-patch32` | the named model, when it has several types |
+| name | `baai/bge-m3` | every model with the name |
+| type | `text-similarity` | every model of the type |
+| type and name | `text-embedding/openai/clip-vit-base-patch32` | one model |
+
+Models in `models.yaml` are searched first, in file order, then models on
+the platform. The initial model is the first match. An alias has no type:
+its values can be models of different types.
 
 `marigold application evaluate` runs the application with each
 combination of models; see [Evals](evals.md). Aliases cannot yet be set

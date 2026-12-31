@@ -13,7 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from marigold.core.aliases import Key, EvalsSection, initial, matching, parse
+from marigold.core.aliases import Aliases, EvalsSection, ModelKey, ModelReference
 from marigold.core.catalogue import load_catalogue_from_yaml
 from marigold.evals.application import SetupError
 
@@ -137,59 +137,50 @@ def sha256_of(path: Path) -> str:
 # Models
 # ---------------------------------------------------------------------------
 
-def declared_models(paths: list[Path]) -> list[Key]:
-    """Return (type, name) for each model in models.yaml files, in file order."""
+def declared_models(paths: list[Path]) -> list[ModelKey]:
+    """Return the key of each model in models.yaml files, in file order."""
     items = load_catalogue_from_yaml([str(path) for path in paths])
-    return list(dict.fromkeys((item.type.value, item.name) for item in items))
+    return list(dict.fromkeys(ModelKey(item.type.value, item.name) for item in items))
 
 
 def candidates(
-    declared: dict[str, str], listed: dict[str, list[str]], given: list[str],
-    own: list[Key], platform: list[Key],
-) -> dict[str, list[Key]]:
+    declared: Aliases, listed: dict[str, list[ModelReference]], given: list[tuple[str, ModelReference]],
+    own: list[ModelKey], platform: list[ModelKey],
+) -> dict[str, list[ModelKey]]:
     """Return {alias: models to evaluate}.
 
     Precedence: command-line values, [evals.aliases], then every model of
-    the alias's declared type.
+    the type of the alias's initial model.
     """
-    chosen: dict[str, list[str]] = {}
-
-    for argument in given:
-        alias, separator, value = argument.partition("=")
-
-        if not separator or alias not in declared:
-            raise SetupError(
-                f"--alias {argument}: write alias=model; the aliases are: {', '.join(declared) or 'none'}"
-            )
-        chosen.setdefault(alias, []).append(value)
+    if unknown := sorted({alias for alias, _ in given} - declared.keys()):
+        raise SetupError(f"no alias {', '.join(unknown)}; the aliases are: {', '.join(declared) or 'none'}")
 
     result = {}
 
-    for alias, value in declared.items():
-        type = parse(value)[0] or initial(value, own, platform)[0]
-        values = chosen.get(alias) or listed.get(alias) or [type]
-        found = list(dict.fromkeys(key for v in values for key in matching(v, own, platform, type)))
+    for alias, initial in declared.items():
+        references = [reference for name, reference in given if name == alias] or listed.get(alias)
 
-        if other := [f"{name} ({t})" for t, name in found if t != type]:
-            raise SetupError(f"{alias} is a {type} model, and these are not: {', '.join(other)}")
-        result[alias] = found
+        if not references:
+            references = [ModelReference(type=initial.find(own, platform)[0].type)]
+
+        result[alias] = list(dict.fromkeys(key for r in references for key in r.find(own, platform)))
 
     return result
 
 
-def only_models(own: list[Key]) -> dict[str, str]:
+def only_models(own: list[ModelKey]) -> Aliases:
     """Return the implicit alias of an application without an API or [aliases]."""
-    types = sorted({type for type, _ in own})
+    types = sorted({key.type for key in own})
 
     if len(types) != 1:
         raise SetupError(
             f"the application has models of {len(types)} types ({', '.join(types) or 'none'}). "
             '[aliases] in marigold.toml says which to evaluate, such as model = "instruct"'
         )
-    return {"model": types[0]}
+    return {"model": ModelReference(type=types[0])}
 
 
-def combinations(choice: dict[str, list[Key]]) -> list[dict[str, Key]]:
+def combinations(choice: dict[str, list[ModelKey]]) -> list[dict[str, ModelKey]]:
     """Return every combination of one model per alias. Without aliases, one empty combination."""
     return [dict(zip(choice, names)) for names in itertools.product(*choice.values())]
 
@@ -205,7 +196,7 @@ def case_key(host: dict, application: str, dataset: dict, models: dict) -> str:
 
 
 def make_cases(
-    *, section: EvalsSection, datasets: dict, variations: list[dict], platform: dict[Key, dict],
+    *, section: EvalsSection, datasets: dict, variations: list[dict], platform: dict[ModelKey, dict],
     host: dict, digest: str, limit: int | None,
 ) -> list[dict]:
     """Return one case for each dataset and combination of models.
@@ -229,7 +220,7 @@ def make_cases(
                 alias: {field: platform[key].get(field) for field in ("type", "name", "provider", "settings")}
                 for alias, key in variation.items()
             }
-            types = {alias: type for alias, (type, _) in variation.items()}
+            types = {alias: key.type for alias, key in variation.items()}
             part = output
 
             if part is None and not operation and len(types) == 1:
@@ -241,7 +232,7 @@ def make_cases(
                     **entry, "path": path and str(path), "url": dataset.url,
                     "licence": dataset.licence, "description": dataset.description, "notes": dataset.notes,
                 },
-                "models": {alias: name for alias, (_, name) in variation.items()},
+                "models": {alias: key.name for alias, key in variation.items()},
                 "types": types,
                 "operation": operation,
                 "output": part,
