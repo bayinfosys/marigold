@@ -6,65 +6,58 @@ nav_order: 13
 
 # Deployment
 
-Marigold is the same platform at every size. Applications do not change
-between a laptop and a cloud account: only `marigold-host.toml` does --
-where the database is, where outputs are stored, and where the workers
-run. In every shape the data stays on infrastructure you control.
+Applications are identical in every deployment. `marigold-host.toml`
+sets the locations of the database, outputs and workers.
 
-## Three shapes
+## Typical deployments
 
-| Shape | Database | Workers | Outputs |
+| Deployment | Database | Workers | Outputs |
 |---|---|---|---|
-| Laptop or home box | the bundled Postgres | the local GPU or CPU | the cache directory |
-| Startup | a managed Postgres such as Supabase | one or more rented GPU instances | an S3 bucket |
-| Institution | AWS RDS or Azure Database for PostgreSQL, in your own account | GPU instances in your own account | S3 or Azure Blob Storage, in your own account |
+| Single machine | bundled Postgres | local GPU or CPU | cache directory |
+| Small team | managed Postgres, such as Supabase | rented GPU instances | S3 bucket |
+| Institution | AWS RDS or Azure Database for PostgreSQL | GPU instances in its own account | S3 or Azure Blob Storage |
 
-## The parts
+## Components
 
-| Part | What it holds | Where it can run |
+| Component | Content | Location |
 |---|---|---|
-| Database | the job queue, results, the model catalogue, usage | the bundled Postgres, or any Postgres 17 |
-| API | the HTTP entry point for applications and clients | beside the database, or anywhere that reaches it |
-| Workers | model execution, one model loaded at a time per worker | any host with a GPU, or a CPU, that reaches the database |
-| Model cache | downloaded weights | one per worker host |
-| Object storage | images, audio and video outputs | the cache directory, S3, or Azure Blob Storage |
+| Database | job queue, results, catalogue, usage | bundled Postgres, or any Postgres 17 |
+| API | HTTP entry point | any host with access to the database |
+| Worker | model execution, one loaded model per worker | any host with access to the database |
+| Model cache | model weights | one per worker host |
+| Object storage | image, audio and video outputs | cache directory, S3 or Azure Blob Storage |
 
-Workers take jobs from the queue in the database. Adding a GPU host adds
-a worker; nothing else changes, and applications see more throughput.
+Workers take jobs from the queue in the database. Additional workers
+increase throughput without other changes.
 
-## Laptop or home box
+## Single machine
 
-The default: everything under one cache directory, started by
-`marigold application start`. See [Getting started](getting-started.md).
+The default. See [Getting started](getting-started.md).
 
 ## External database
 
-Point every host at the same Postgres:
-
 ```toml
-# marigold-host.toml
+# marigold-host.toml on every host
 [database]
 url = "postgresql://marigold:<password>@db.example.internal:5432/marigold"
 ```
 
-With a database URL set, the platform does not start its own Postgres.
+The bundled Postgres is not started when `url` is set.
 
-Managed services that work as they are:
+| Service | Notes |
+|---|---|
+| Supabase | use the direct connection string. The transaction pooler does not support the workers' long-lived connections |
+| AWS RDS for PostgreSQL | in your own VPC |
+| Azure Database for PostgreSQL, flexible server | in your own virtual network |
 
-- **Supabase**, for a small team: use the direct connection string, not
-  the transaction pooler, since workers hold long-lived connections.
-- **AWS RDS for PostgreSQL**, in your own VPC.
-- **Azure Database for PostgreSQL**, flexible server, in your own
-  virtual network.
-
-Keep the database private to the network the API and workers run in.
+Restrict access to the network of the API and the workers.
 
 ## Object storage
 
-Outputs go to the cache directory by default. For several hosts, use a
-bucket every host can reach.
+Required when several hosts share outputs. The worker writes objects and
+the API reads them.
 
-**S3, or any S3-compatible service:**
+### S3
 
 ```toml
 # marigold-host.toml
@@ -75,10 +68,9 @@ region = "eu-west-2"
 # endpoint = "http://..."          # an S3-compatible service; unset for AWS S3
 ```
 
-On AWS, give the instances an IAM role with read and write on the
-bucket rather than access keys.
+On AWS, assign an IAM role with read and write access to the bucket.
 
-**Azure Blob Storage:**
+### Azure Blob Storage
 
 ```toml
 # marigold-host.toml
@@ -87,19 +79,14 @@ outputs = "azure"
 container = "marigold-outputs"     # must already exist
 ```
 
-with `AZURE_STORAGE_ACCOUNT=<account>` in the shell environment.
+Set `AZURE_STORAGE_ACCOUNT=<account>` in the shell environment. Assign a
+managed identity with the role Storage Blob Data Contributor on the
+container.
 
-On Azure, give the instances a managed identity with the Storage Blob
-Data Contributor role on the container.
-
-The worker writes outputs; the API only reads them. See
-[Configuration](configuration.md) for every storage key and the
-secrets each store reads from the shell.
+See [Configuration](configuration.md#output-storage) for all keys, and
+[Secrets](configuration.md#secrets) for credentials.
 
 ## GPU worker hosts
-
-Each worker host runs a worker against the shared database, with its
-own model cache:
 
 ```toml
 # marigold-host.toml on a worker host
@@ -113,61 +100,50 @@ url = "postgresql://marigold:<password>@db.example.internal:5432/marigold"
 location = "/data/marigold"
 ```
 
-Populate each host's cache with the models it should serve, then start
-it:
-
 ```sh
 marigold cache populate <application>
 marigold platform start
 ```
 
-A host serves the models in its own cache. Hosts with different GPUs
-can hold different models: large instruct models on the large cards,
-embeddings and evals on smaller ones.
+Each host serves the models in its own cache. Assign models to hosts by
+populating each cache separately.
 
 ## The API host
 
-The API host runs `["core"]` with the same `[database]` and storage
-settings, and no worker. Applications run beside it, or on any host
-that reaches it.
+Set `compose_files = ["core"]`, with the same `[database]` and
+`[storage]` settings. Applications run on this host, or on any host with
+access to it.
 
-Marigold has no authentication of its own. Outside a private network,
-put your own in front of the API -- a reverse proxy, a load balancer
-with your identity provider -- and have it set `X-User-Id` for each
-caller. See [Configuration](configuration.md#authentication).
+Marigold does not authenticate requests. Outside a private network,
+place an authenticating proxy in front of the API; see
+[Authentication](configuration.md#authentication).
 
 ## Restricting instances
 
-Marigold limits what each container can use: memory, CPUs and
-processes per service from `[resources]`, and hardened application
-instances (see [Configuration](configuration.md#resource-limits)). It
-leaves the network to the host. Both platform networks are ordinary
-Docker bridges, so application instances can reach the internet.
+`[resources]` limits memory, CPUs and processes; see
+[Resource limits](configuration.md#resource-limits). Marigold does not
+restrict outbound network access: both platform networks are Docker
+bridges. To restrict it, use:
 
-To restrict that, use the host's own controls:
+- a security group, network ACL or host firewall, with exceptions for
+  model downloads and object storage
+- private endpoints for object storage and the database (AWS VPC
+  endpoints, Azure Private Link)
+- Docker's `DOCKER-USER` iptables chain, for container traffic only
 
-- a security group, network ACL or host firewall denying outbound
-  traffic from the machine, with exceptions for model downloads and
-  object storage;
-- private endpoints (AWS VPC endpoints, Azure Private Link) for object
-  storage and the database;
-- Docker's `DOCKER-USER` iptables chain, for rules on container traffic
-  alone.
-
-`[network] bind` decides who reaches the API: `127.0.0.1`, the
-default, admits this machine only; `0.0.0.0` admits any host on the
-network, each trusted by its `X-User-Id`.
+`[network] bind` controls inbound access: `127.0.0.1` (default) accepts
+connections from the host only, and `0.0.0.0` from any host.
 
 ## Air gaps
 
-Every shape can run without outbound access once the container images
-and models are in place: mirror the images into your registry, populate
-the model caches, and close the egress. Workers make no network calls
-and load models only from their cache.
+1. Copy the container images to an internal registry.
+2. Populate the model caches.
+3. Block outbound access.
 
-## Help
+Workers make no outbound connections.
 
-Bay Information Systems builds Marigold applications for clients, sets
-up internal registries and mirrors, deploys the platform on a client's
-own servers or cloud account, and works with design partners on what
-the platform does next: see [Services](https://marigold.run/services.html).
+## Support
+
+Bay Information Systems provides application development, internal
+registries and mirrors, and deployment on your own servers or cloud
+account. See [Services](https://marigold.run/services.html).

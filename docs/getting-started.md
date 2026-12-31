@@ -6,151 +6,112 @@ nav_order: 1
 
 # Getting started
 
-This guide goes from nothing installed to a running application: this involves 
-creating a shared model cache, an API and a worker on your own hardware, started
-with Docker Compose, and an application installed from a registry.
+Install the CLI, start the platform with Docker Compose, and run an
+application from a registry.
 
 ## Prerequisites
 
 - Docker and Docker Compose
-- NVIDIA Container Toolkit, for a GPU worker
-- Python 3.12 and pipx or uv, for the `marigold` command
-- A Hugging Face token, for gated models such as anything under
-  `meta-llama`. (not required for this guide)
+- an NVIDIA GPU and the NVIDIA Container Toolkit
+- Python 3.12 or later, with pipx or uv
+- a Hugging Face token, for gated models (not required here)
 
 ## Install the CLI
 
-Install the library into an environment with pipx:
-
 ```sh
-pipx install bayis-marigold
+pipx install bayis-marigold        # or: uv tool install bayis-marigold
 marigold --version
 ```
 
-or with uv:
-
-```sh
-uv tool install bayis-marigold
-marigold --version
-```
-
-When the default Python is older than 3.12, add `--python python3.12`
-to `pipx install`, or `--python 3.12` to `uv tool install`.
+If the default Python is older than 3.12, add `--python python3.12`
+(pipx) or `--python 3.12` (uv).
 
 | | pipx | uv |
 |---|---|---|
 | upgrade | `pipx upgrade bayis-marigold` | `uv tool upgrade bayis-marigold` |
 | remove | `pipx uninstall bayis-marigold` | `uv tool uninstall bayis-marigold` |
 
-Model code runs in containers, pulled the first time they start.
+Models run in containers. Images are pulled on first start.
 
 ## The marigold state directory
 
-Every piece of state Marigold keeps -- model weights, the database,
-installed applications, outputs -- lives under one cache directory.
-No named volumes, no external database.
+Models, databases, installed applications and outputs are stored in one
+cache directory. The default is `~/.marigold/cache`. Model weights
+require substantial disk space; a separate drive is recommended.
 
-This location defaults to `~/.marigold.cache`.
-
-NB: this directory can become very large with model weights downloads.
-We recommend a separate drive or mount to avoid running out of disk.
-
-It is set in `marigold-host.toml`:
+Set the location in `~/.marigold/marigold-host.toml`:
 
 ```toml
-# ~/.marigold/marigold-host.toml
 [platform]
-compose_files = ["core", "cpu"]     # ["core", "cpu", "gpu"] for an NVIDIA worker
+compose_files = ["core", "cpu", "gpu"]     # omit "gpu" for a CPU worker
 
 [storage]
-location = "/data/marigold"              # default: ~/.marigold/cache
+location = "/data/marigold"                # default: ~/.marigold/cache
 ```
 
-Host config location is set, in order of priority:
-+ `--host-config PATH` parameter to the cli,
-+ `$MARIGOLD_HOST_CONFIG` environment variable, then
-+ `marigold-host.toml` in the current directory, then
-+ `~/.marigold/marigold-host.toml` in your `$HOME` directory.
+See [Configuration](configuration.md) for the search order and all
+settings.
 
-Keep one file in your home directory and set `MARIGOLD_HOST_CONFIG` in scripts.
-
-Host file keys are described in [Configuration](configuration.md).
-
-Create the directory layout on disk with:
+Create the directory layout:
 
 ```sh
 marigold cache init
 ```
 
-This will create the following tree structure with your current user as owner:
-
 ```
 /data/marigold/data/
-  models/          downloaded weights, shared by every application
-  postgres/        the platform database
-  applications/    installed applications and each one's outputs
+  models/          downloaded weights
+  postgres/        platform database
+  applications/    installed applications, their outputs and evals
   outputs/         binary inference outputs
   tmp/             worker offload space
 ```
 
-NB: ensure these directories are created; we force docker to fail if directories do not exist.
+Docker does not create missing directories: containers fail to start
+without this layout.
 
 ## Install an application
 
-Marigold applications are small packages installed from remote registries.
-You must add the registry initially.
-
 ```sh
 marigold registry add https://examples.marigold.run/
-marigold application install platform-model-test
+marigold application install control-plane-test
 marigold application list
 ```
 
-`registry add` records the examples registry in `marigold-host.toml`.
-`install` finds `platform-model-test` there, downloads its archive,
-checks it against the registry's index and installs it under its name.
-[Installing](installing.md) covers versions, dependencies and several
-registries.
+`registry add` records the registry in `marigold-host.toml`. `install`
+downloads the archive and verifies its checksum. See
+[Installing](installing.md) for versions and multiple registries.
 
 ## Download model weights
 
 ```sh
-marigold cache populate platform-model-test
+marigold cache populate control-plane-test
 ```
 
-The cache container reads the application's `models.yaml`, downloads
-each model to the cache, and registers each one in the catalogue.
-This is a long, heavy step, and it is always run explicitly;
-there is no other way to download model weights.
-A model that fails to download is reported and skipped.
-Models in a `models.yaml` file may be altered so models can be replaced.
+Downloads the models listed in the application's `models.yaml` and
+registers them in the catalogue. Failed downloads are reported and
+skipped. No other command downloads models.
 
 ## Run the application
 
 ```sh
-marigold application start platform-model-test
-marigold application logs platform-model-test
+marigold application start control-plane-test
+marigold application logs control-plane-test
 ```
 
-`start` brings the platform up if it is not already running -- Postgres,
-the API, the worker and the cache container, as compose project called
-`marigold` -- then runs the application in its own container. The API
-answers at `http://localhost:8000/docs`.
+`start` starts the platform if required, then the application's
+container. Interactive API documentation is at
+`http://localhost:8000/docs`.
 
-`platform-model-test` sends one request to each catalogued model and
-prints a line per model. The first requests are slow while each model
-loads. When it has finished:
+`control-plane-test` sends one request to each model in the catalogue
+and prints the result. The first request to each model includes its load
+time. The exit status is 0 if every request completed:
 
 ```sh
-marigold application status platform-model-test
+marigold application status control-plane-test
 ```
 
-shows its exit code: 0 if every model answered.
-
 ## Call it from your own code
-
-The platform answers on OpenAI-compatible endpoints, so an unmodified
-OpenAI SDK client works against it:
 
 ```python
 from openai import OpenAI
@@ -164,72 +125,50 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)
 ```
 
-No API key is checked. The native API and the full list of endpoints
-are in [API](api.md).
+API keys are not validated. See [API](api.md) for native endpoints.
 
 ## When a model fails
 
 ```sh
-marigold models inspect
-marigold models inspect qwen/qwen3-8b
+marigold models inspect                   # catalogue, with status
+marigold models inspect qwen/qwen3-8b     # settings, last load, usage, events
+marigold cache inspect qwen/qwen3-8b      # files on disk
 ```
 
-With no name, `models inspect` lists the catalogue: each model's name,
-type, status and the application that declared it. With a name, it
-prints the model's settings and where each came from, its status and
-failure reason, its last load -- the worker, footprint, dtype and the
-bytes on each device -- a summary of its usage, and its recent events. Everything comes from
-the API at the address in `[network]`, so it reads any platform that
-address reaches. `marigold cache inspect <name>` gives the same model's
-files on disk.
+A model that fails to load is marked as failed, and requests for it
+return 409 with the reason. To retry:
 
-A model that fails to load is marked failed, and the API answers its
-requests with 409 and the reason. The reason names the cause: a model
-too large for the GPUs, for example, shows the tensors left off the GPU
-and the free memory of each device. Settings such as 4-bit quantisation
-can be changed on the host without touching the application; see
-[Model settings](configuration.md#model-settings). Then:
-
-```sh
-marigold cache populate <application>
-```
-
-rewrites the application's catalogue rows, which clears the failure,
-and the next request loads the model again.
+1. Correct the cause. For insufficient VRAM, enable 4-bit quantisation
+   in [Model settings](configuration.md#model-settings).
+2. Clear the failure: `marigold cache populate <application>`.
 
 ## Stopping
 
 ```sh
-marigold application stop platform-model-test   # the application only
-marigold platform stop                          # every application, then the platform
+marigold application stop control-plane-test   # the application
+marigold platform stop                          # all applications and the platform
 ```
-
-Several applications share one platform. Stopping one leaves the
-platform and the others running.
 
 ## Starting over
 
-The model cache is expensive to rebuild and safe to keep. To reset
-everything else:
+Reset the platform database and keep downloaded models:
 
 ```sh
 marigold platform stop
 sudo rm -rf /data/marigold/data/postgres
+marigold platform start
+marigold cache populate <application>
 ```
 
-The next start creates a fresh database, and `cache populate`
-re-registers cached models without downloading them again. Deleting
-`data/models` as well removes every downloaded weight.
+See [Data directories](architecture.md#data-directories) for the effect
+of deleting other directories.
 
 ## Running air-gapped
 
-Once `cache populate` has run, every model an application needs is on
-local disk. The worker makes no network calls and loads only from the
-cache. With the container images pulled and the models populated, the
-host can be disconnected entirely.
+After images are pulled and `cache populate` has completed, no network
+connection is required. The worker makes no outbound connections.
 
 ## Next
 
-- [Building](building.md) an application of your own.
-- The [Examples](examples.md) registry: platform tests, benchmarks and
-  small applications to start from.
+- [Building](building.md)
+- [Examples](examples.md)

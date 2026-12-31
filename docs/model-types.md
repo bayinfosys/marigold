@@ -6,9 +6,9 @@ nav_order: 10
 
 # Model types
 
-A model's `type` in `models.yaml` decides how it is loaded, its address,
-`/models/{type}/{name}`, and the shape of its input and output. Binary outputs
-are stored as objects and returned as references; see [API](api.md).
+The `type` in `models.yaml` determines a model's loader, its address
+(`/models/{type}/{name}`), and its request and response schemas. Binary
+outputs are returned as references; see [API](api.md).
 
 | Type | Input | Output | Example models |
 |---|---|---|---|
@@ -32,10 +32,10 @@ are stored as objects and returned as references; see [API](api.md).
 | `image-eval` | image | scores | nsfw-image-detection, cafe-aesthetic |
 | `image-text-eval` | image and text | alignment score | clip-vit-base-patch32 |
 
-`instruct` and `text-embedding` models are also served on the
+`instruct` and `text-embedding` models are also available on the
 OpenAI-compatible endpoints.
 
-The source of this list is `MODEL_TYPES` in
+Defined by `MODEL_TYPES` in
 [package/src/marigold/core/model_types.py](https://github.com/bayinfosys/marigold/blob/master/package/src/marigold/core/model_types.py),
 and the handlers in
 [package/src/marigold/models](https://github.com/bayinfosys/marigold/tree/master/package/src/marigold/models).
@@ -44,19 +44,16 @@ and the handlers in
 
 1. Declare the type: a value in `ModelType`, and an entry in
    `MODEL_TYPES` with its description, request and response models and
-   binary output fields. The API takes submissions for its models from
-   then on.
-2. Add a handler in `package/src/marigold/models/`, following the existing
-   pattern, and register its import in `models/load_all()`. The
-   `@model_spec` decorator from `marigold.core.registry` names the model
-   type and the loader; the handler class implements `_run()`.
-3. A loader returns a `ModelLoaderResult(processor, model)`.
-   `standard_loader` in `models/standard_loader.py` handles the common
-   `AutoTokenizer` / `AutoProcessor` plus `AutoModel` pattern.
-4. `BaseModelHandler.process()` validates the request against
-   the type's request model and calls `_run()` with the typed result.
-   Subclasses implement only `_run()`.
+   binary output fields. This registers the API route.
+2. Add a handler class in `package/src/marigold/models/` with the
+   `@model_spec` decorator, which names the type and its loader. Import
+   the module in `models/load_all()`.
+3. Implement the loader. It returns `ModelLoaderResult(processor,
+   model)`. `standard_loader` supports the `AutoTokenizer` or
+   `AutoProcessor` plus `AutoModel` pattern.
+4. Implement `_run()`. `BaseModelHandler.process()` validates the request
+   and calls it.
 
-Adding a model of an existing type needs no code: add it to an
-application's `models.yaml`, reinstall the application and run `marigold
-cache populate`.
+To add a model of an existing type, add it to an application's
+`models.yaml`, reinstall the application and run `marigold cache
+populate`.

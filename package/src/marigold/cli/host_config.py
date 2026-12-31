@@ -82,7 +82,7 @@ class PlatformSection(_Section):
     )
     tag: str | None = Field(
         default=None,
-        description="Image tag for the platform images. Unset means the installed CLI's version.",
+        description="Tag of the platform images. Default: the version of the CLI.",
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         default="INFO",
@@ -91,7 +91,7 @@ class PlatformSection(_Section):
     idle_timeout: int = Field(
         default=120,
         ge=0,
-        description="Seconds the worker keeps a model loaded with an empty queue. 0 never unloads.",
+        description="Seconds the worker keeps a model loaded with an empty queue. 0 unloads it immediately.",
     )
 
     @field_validator("compose_files")
@@ -109,27 +109,27 @@ class PlatformSection(_Section):
 class StorageSection(_Section):
     location: Path = Field(
         default=DEFAULT_CACHE_DIR,
-        description="The cache directory: models, the platform database, outputs and installed applications. A local path or a mounted network share.",
+        description="Cache directory: models, databases, outputs and installed applications.",
     )
     outputs: Literal["fs", "s3", "azure"] = Field(
         default="fs",
-        description="Where images, audio and video outputs are stored: files under the cache, S3, or Azure Blob Storage.",
+        description="Store for images, audio and video: cache directory, S3 or Azure Blob Storage.",
     )
     bucket: str | None = Field(
         default=None,
-        description="s3: the bucket, which must already exist.",
+        description="s3: existing bucket.",
     )
     endpoint: str | None = Field(
         default=None,
-        description="s3: the endpoint of an S3-compatible service. Unset means AWS S3.",
+        description="s3: endpoint of an S3-compatible service. Default: AWS S3.",
     )
     region: str | None = Field(
         default=None,
-        description="s3: the region, passed as AWS_DEFAULT_REGION. Unset leaves the shell's AWS_DEFAULT_REGION.",
+        description="s3: region. Default: AWS_DEFAULT_REGION from the shell.",
     )
     container: str | None = Field(
         default=None,
-        description="azure: the blob container, which must already exist.",
+        description="azure: existing blob container.",
     )
 
     @field_validator("location", mode="before")
@@ -157,7 +157,7 @@ class StorageSection(_Section):
 class DatabaseSection(_Section):
     url: str | None = Field(
         default=None,
-        description="An external Postgres connection string. Unset means the platform's own Postgres, built from the keys below.",
+        description="Connection string of an external Postgres. Default: the platform's own Postgres.",
     )
     name: str = Field(default="marigold", description="Platform Postgres: database name.")
     user: str = Field(default="marigold", description="Platform Postgres: user.")
@@ -171,10 +171,10 @@ class DatabaseSection(_Section):
 class RegistryEntry(_Section):
     """A [[registry]] entry. Entries are searched in file order."""
 
-    url: str = Field(description="The registry's address: http:// or https://.")
+    url: str = Field(description="Registry address: http:// or https://.")
     name: str | None = Field(
         default=None,
-        description="A local name for the registry, as with git remotes. Recorded only; nothing resolves by it yet.",
+        description="Label for the registry.",
     )
 
     @field_validator("url")
@@ -195,10 +195,10 @@ class RegistryEntry(_Section):
 class NetworkSection(_Section):
     bind: str = Field(
         default="127.0.0.1",
-        description='Host address the API and Open WebUI publish on. "0.0.0.0" publishes on every interface, so other machines can reach them.',
+        description='Host address for the API and Open WebUI. "0.0.0.0" accepts connections from other hosts.',
     )
     api_port: int = Field(default=8000, ge=1, le=65535, description="Host port for the API.")
-    webui_port: int = Field(default=3000, ge=1, le=65535, description="Host port for Open WebUI, when an application adds it.")
+    webui_port: int = Field(default=3000, ge=1, le=65535, description="Host port for Open WebUI.")
 
     @field_validator("bind")
     @classmethod
@@ -211,9 +211,9 @@ class NetworkSection(_Section):
 
 
 class ServiceLimits(_Section):
-    memory: str | None = Field(default=None, description="Memory limit, such as '4g'. Unset means no limit.")
-    cpus: float | None = Field(default=None, gt=0, description="CPU limit, in cores. Unset means no limit.")
-    pids: int | None = Field(default=None, gt=0, description="Process and thread limit. Unset means no limit.")
+    memory: str | None = Field(default=None, description="Memory limit, such as '4g'. Default: none.")
+    cpus: float | None = Field(default=None, gt=0, description="CPU limit, in cores. Default: none.")
+    pids: int | None = Field(default=None, gt=0, description="Process and thread limit. Default: none.")
 
     @field_validator("memory", mode="before")
     @classmethod
@@ -222,7 +222,7 @@ class ServiceLimits(_Section):
 
 
 class WorkerLimits(ServiceLimits):
-    shm: str = Field(default="2g", description="Shared memory (/dev/shm) for the worker, used by PyTorch.")
+    shm: str = Field(default="2g", description="Shared memory (/dev/shm).")
 
     @field_validator("shm", mode="before")
     @classmethod
@@ -233,27 +233,27 @@ class WorkerLimits(ServiceLimits):
 class ResourcesSection(_Section):
     executor: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="4g", cpus=2.0, pids=512),
-        description="Each application instance.",
+        description="Application instances.",
     )
     worker: WorkerLimits = Field(
         default_factory=WorkerLimits,
-        description="The inference worker. Model weights load through host memory, so set memory below the host's total.",
+        description="Inference worker. Set memory below the host's total.",
     )
     api: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="1g"),
-        description="The API.",
+        description="API.",
     )
     postgres: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="1g"),
-        description="The platform Postgres.",
+        description="Platform Postgres.",
     )
     databases: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="1g"),
-        description="The Postgres server for applications, when one asks for a database.",
+        description="Postgres server for applications.",
     )
     webui: ServiceLimits = Field(
         default_factory=lambda: ServiceLimits(memory="2g"),
-        description="Open WebUI, when an application adds it.",
+        description="Open WebUI.",
     )
 
 
@@ -266,14 +266,14 @@ class HostConfig(_Section):
     database: DatabaseSection = Field(default_factory=DatabaseSection)
     registry: RegistryList = Field(
         default=[],
-        description="Registries searched for applications, in file order. The first registry listing a name supplies it.",
+        description="Registries, in search order. The first that lists a name supplies it.",
     )
     network: NetworkSection = Field(default_factory=NetworkSection)
     resources: ResourcesSection = Field(default_factory=ResourcesSection)
     models: HostModelSettings = Field(default_factory=HostModelSettings)
     environment: dict[str, str | int | float | bool] = Field(
         default={},
-        description="Compose variables. A platform service receives one where its compose file names it, and an application's own container receives none. May not set a variable the platform sets from another section.",
+        description="Variables for the platform's compose files. Not passed to application containers. Variables set by another section are not permitted.",
     )
 
     @field_validator("registry")

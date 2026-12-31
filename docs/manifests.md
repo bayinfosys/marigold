@@ -6,28 +6,23 @@ nav_order: 5.5
 
 # Manifests and digests
 
-An application is identified by its files. Its manifest lists every
-file with its mode and sha256; its digest is the sha256 of the
-manifest. Equal digests mean equal files, whatever the archive bytes or
-the version label.
+A manifest lists every file of an application with its mode and sha256.
+The application's digest is the sha256 of the manifest. Equal digests
+identify equal files, independent of archive format and version.
 
-The manifest is never stored or published. Each step computes it from
-the files in front of it, and they agree:
+Manifests are computed from the files and not stored:
 
-| Step | Computes the manifest of | Does with the digest |
+| Command | Manifest of | Use of the digest |
 |---|---|---|
-| `application create` | the source directory, then the archive written from it | refuses an archive whose files differ; prints the digest |
-| `registry build` | each published archive | records it in the index as `digest` |
-| `application install` | the installed files | records it in `installed.json`; refuses a mismatch with the index |
-| `application verify` | the installed files | compares with the recorded digest |
-| `application diff` | both sides | lists added, removed and changed files |
+| `application create` | source directory and archive | verify that they match; print |
+| `registry build` | each archive | store in the index as `digest` |
+| `application install` | installed files | verify against the index; store in `installed.json` |
+| `application verify` | installed files | compare with the stored digest |
+| `application diff` | both applications | list added, removed and changed files |
 
-Digests are shown as their first 12 characters, as git shows commits.
-Everything stored holds the full 64.
+Commands display the first 12 characters of a digest.
 
-## The format
-
-One line per file, sorted by path:
+## Format
 
 ```
 <mode> <sha256>  <path>
@@ -40,35 +35,30 @@ One line per file, sorted by path:
 100644 e3b0...55  models.yaml
 ```
 
-- **mode** is git's: `100755` when the file's owner may execute it,
-  `100644` otherwise.
-- **sha256** is of the file's bytes as they are, with no line-ending
-  conversion.
-- **path** is relative to the application root, `/`-separated, UTF-8.
-- Lines are sorted by the path's bytes, and every line ends in a
-  newline.
+| Field | Description |
+|---|---|
+| mode | git mode: `100755` if executable by the owner, otherwise `100644` |
+| sha256 | checksum of the file, without line-ending conversion |
+| path | relative to the application root, `/`-separated, UTF-8 |
 
-The digest is the sha256 of the manifest text.
+Lines are sorted by the bytes of the path. Every line ends with a
+newline.
 
-## Which files
+## Included files
 
-Every regular file under the application root, hidden files included,
-as git does, except:
+All regular files, including hidden files, except:
 
-- these names, wherever they appear in a path: `.git`, `.hg`, `.svn`,
-  `__pycache__`, `.venv`, `venv`, `node_modules`, `.mypy_cache`,
-  `.pytest_cache`, `.ruff_cache`, `.DS_Store`, `dist`, `build`, `.env`;
-- these suffixes: `.pyc`, `.pyo`, `.tar.gz`, `.tgz`, `.marigold`.
+- names, at any depth: `.git`, `.hg`, `.svn`, `__pycache__`, `.venv`,
+  `venv`, `node_modules`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`,
+  `.DS_Store`, `dist`, `build`, `.env`
+- suffixes: `.pyc`, `.pyo`, `.tar.gz`, `.tgz`, `.marigold`
 
-An archive holds exactly these files. A symbolic link, or a path
-holding a newline or a tab, is an error. Empty directories are not
-listed, as in git. A `.marigoldignore` file may replace the fixed list
-later.
+Archives contain the same files. Symbolic links, and paths containing a
+newline or tab, are errors. Empty directories are omitted.
 
-## With standard tools
+## Equivalent shell commands
 
-Run in an application's root, this prints the same manifest and digest
-Marigold computes:
+Run in the application root:
 
 ```sh
 find . \( -name .git -o -name .hg -o -name .svn -o -name __pycache__ \
@@ -89,8 +79,4 @@ sha256sum ../app.manifest                         # the digest
 cut -d' ' -f2- ../app.manifest | sha256sum -c     # check every file
 ```
 
-The last line works because a manifest line without its mode is a
-`sha256sum` line.
-
-To compare two versions by hand, compute both manifests and
-`diff` them: the changed lines are the changed files.
+To compare two versions, run `diff` on their manifests.

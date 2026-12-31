@@ -1,19 +1,19 @@
 ---
 title: API
-description: Submitting and polling jobs, binary outputs, the catalogue with each model's settings, events and usage, and the OpenAI-compatible endpoints of the Marigold API.
+description: "Marigold API reference: jobs, binary outputs, catalogue, status, applications, MCP and the OpenAI-compatible endpoints."
 nav_order: 11
 ---
 
 # API
 
-The platform API answers at `http://localhost:8000` on the host, and at
-`MARIGOLD_API_BASE` inside an instance. The interactive schema is at
-`/docs`.
+| Client | Address |
+|---|---|
+| host | `http://localhost:8000` |
+| application instance | `$MARIGOLD_API_BASE` |
+
+Interactive documentation: `/docs`.
 
 ## Submitting and polling
-
-A model has one address, `/models/{model_type}/{model_name}`: `GET`
-describes it, and `POST` sends it work.
 
 ```sh
 curl -si http://localhost:8000/models/instruct/qwen/qwen3-0.6b \
@@ -21,93 +21,82 @@ curl -si http://localhost:8000/models/instruct/qwen/qwen3-0.6b \
   -d '{"messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
-The body holds the fields of its [model type](model-types.md). The
-answer has a `message_id`, and a `Location` header naming the output,
-`/outputs/{message_id}`:
-
-| Route | Does |
+| Route | Description |
 |---|---|
-| `GET /outputs/{message_id}` | 202 until the work ends, then 200 with `status` of `complete` or `error`, and the `result` |
-| `GET /outputs/{message_id}/{field}` | the bytes of an image, audio or video |
-| `DELETE /outputs/{message_id}` | forgets the output |
+| `POST /models/{model_type}/{model_name}` | submit a job. Returns `message_id`, and the output's address in `Location` |
+| `GET /outputs/{message_id}` | 202 while the job is queued or running. 200 with `status` (`complete` or `error`) and `result` when it ends |
+| `GET /outputs/{message_id}/{field}` | content of an image, audio or video output |
+| `DELETE /outputs/{message_id}` | delete the output |
 
-`message_id` is a hash of what was sent: the model type, the model's
-name and the body. The same submission gives the same `message_id` and
-the stored output, and a change to any of them is new work. The body may
-repeat the name as `model`, which then has to match the path.
+The request body contains the fields of the [model type](model-types.md).
+`model` is optional and must match the path.
 
-The hash knows a model by its name alone. After replacing a model's
-weights or changing its settings under the same name, delete the stored
-output or send a `nonce`.
+`message_id` is a hash of the model type, model name and body. Identical
+requests return the stored output. Changes to a model's weights or
+settings do not change the hash: delete the output or set `nonce`.
 
-Two fields on every request matter to applications:
+Optional fields of every request:
 
-- `application_id` -- set it from `MARIGOLD_APPLICATION_ID`. It is
-  recorded against usage, and it is part of the request hash, so
-  identical requests from different applications are distinct jobs.
-- `nonce` -- identical bodies return a cached result. A fresh nonce
-  forces a new sample, which a smoke test or an agent sampling a
-  distribution needs.
+| Field | Description |
+|---|---|
+| `application_id` | value of `MARIGOLD_APPLICATION_ID`. Recorded with usage, and part of the hash |
+| `nonce` | any value. A new value forces a new result |
 
-`platform-model-test` in the [examples](examples.md) registry is the
-reference client: it lists the catalogue, submits one request per
-model, polls, and exits 0 only if every tested model completed.
+Errors at submission:
+
+| Code | Meaning |
+|---|---|
+| 400 | the model is not in the catalogue |
+| 409 | the model failed to load. `message` contains the reason |
+| 503 | the platform's tables do not exist |
+
+Example client: `control-plane-test` in the [examples](examples.md)
+registry.
 
 ## Binary outputs
 
-A completed job with binary outputs returns references under
-`outputs`, each with `path`, `mimetype`, `bytes` and `sha256`. The
-bytes come from `GET /outputs/{message_id}/{field}`; the
-reference's `sha256` checks what arrived. Where they are stored is set
-in [Configuration](configuration.md).
+Results with binary content contain references in `outputs`, each with
+`path`, `mimetype`, `bytes` and `sha256`. Retrieve the content from
+`GET /outputs/{message_id}/{field}`. See
+[Output storage](configuration.md#output-storage).
 
 ## Catalogue
 
 | Route | Returns |
 |---|---|
-| `GET /models` | every model in the catalogue |
-| `GET /models/{model_type}` | the models of one type |
-| `GET /models/{model_type}/{model_name}` | one model, with the input it takes, its settings, recent events and usage |
+| `GET /models` | all models |
+| `GET /models/{model_type}` | models of one type |
+| `GET /models/{model_type}/{model_name}` | one model, with request schema, settings, events and usage |
 
-A model appears in the catalogue once `marigold cache populate` has
-downloaded it.
+`marigold cache populate` adds models to the catalogue.
 
 ### One model
 
-`GET /models/{model_type}/{model_name}` returns the catalogue entry,
-with `failed_reason` set while the model is marked failed, and five
-fields that describe what the model takes, what applies to it, what has
-happened to it and what it costs to run:
+Additional fields of `GET /models/{model_type}/{model_name}`:
 
-- `request` -- the JSON Schema of the body to `POST` to it; null for a
-  type that takes no submissions.
-- `settings` -- every setting a load of the model resolves, each with
-  its value and the level it came from: `default`, `application`,
-  `host`, `host type` or `host name` (see
-  [Configuration](configuration.md#model-settings)). It holds the
-  application's settings resolved against the host's.
-- `last_load` -- the model's latest `MODEL_LOADED` or
-  `MODEL_LOAD_FAILED` event, with the same fields as an event in
-  `events`, however many events have followed it; null when the model
-  has never loaded.
-- `events` -- the model's 50 most recent lifecycle events, newest
-  first, each with `timestamp`, `event_type`, `message_id` and
-  `payload`. The events and their payloads are listed in
-  [Architecture](architecture.md#lifecycle-events).
-- `usage` -- a summary of every usage row recorded for the model, from
-  every user and application:
+| Field | Description |
+|---|---|
+| `failed_reason` | load error, or null |
+| `request` | JSON Schema of the request body. Null for types that accept no requests |
+| `settings` | resolved [settings](configuration.md#model-settings), each with `value` and `source`: `default`, `application`, `host`, `host type` or `host name` |
+| `last_load` | latest `MODEL_LOADED` or `MODEL_LOAD_FAILED` event, or null |
+| `events` | latest 50 [lifecycle events](architecture.md#lifecycle-events), newest first |
+| `usage` | summary of all recorded requests |
 
-  | Field | Meaning |
-  |---|---|
-  | `requests` | requests recorded; the only field when there are none |
-  | `input_tokens`, `output_tokens` | totals |
-  | `duration_ms` | `p50`, `p90` and `p99` of each request's total duration |
-  | `load_time_ms_mean` | mean model load time |
-  | `vram_bytes_peak` | the highest peak VRAM of any request |
-  | `power_watts_mean`, `power_watts_peak` | mean of each request's mean GPU power draw; the highest peak |
+Fields of `usage`:
 
-  Usage rows are keyed by user, so the summary reads the whole usage
-  table, which suits the usage of one host.
+| Field | Description |
+|---|---|
+| `requests` | number of requests. The only field when there are none |
+| `input_tokens`, `output_tokens` | totals |
+| `duration_ms` | percentiles of request duration: `p50`, `p90`, `p99` |
+| `load_time_ms_mean` | mean load time |
+| `vram_bytes_peak` | highest VRAM use of any request |
+| `power_watts_mean`, `power_watts_peak` | mean and highest GPU power |
+
+The summary reads the whole usage table.
+
+Example, with a subset of the fields:
 
 ```json
 {
@@ -141,26 +130,24 @@ happened to it and what it costs to run:
 }
 ```
 
-The example shows a subset of the entry's fields.
-
 ## Status
 
 | Route | Returns |
 |---|---|
-| `GET /status` | the version, when the API started, and whether it reaches its database; 503 when it does not |
-| `GET /status/system` | the version, the host's `[models]` settings, and the hardware, drivers and library versions of the workers that are running |
-| `GET /status/workers` | each worker that is running, and the model it holds: its settings, dtype, and bytes on each device |
+| `GET /status` | version, start time and database status. 503 without a database connection |
+| `GET /status/system` | version, host `[models]` settings, and the hardware, drivers and library versions of running workers |
+| `GET /status/workers` | running workers, each with its loaded model, settings, dtype and bytes per device |
 
-`/status/system` changes only when something that a result depends on
-does, so a record of a result can carry it. A restart leaves it as it
-was, and two workers of one kind are listed once.
+`/status/system` contains only values that affect results, for storage
+with a result. Restarts do not change it. Workers with identical
+environments are listed once.
 
-A worker reports once a minute, and counts as running for three minutes
-after its last report.
+Workers report every minute and are listed for three minutes after their
+last report.
 
 ## Applications
 
-`GET /apps` lists the applications installed on this host, by name:
+`GET /apps` lists installed applications:
 
 ```json
 [
@@ -175,57 +162,51 @@ after its last report.
 ]
 ```
 
-An application is listed once it is installed and `marigold cache
-populate <name>` has run, as a model is; starting the platform also
-brings the list up to date. `version` is the version installed. `api` is
-where the application's own API answers, or null when it has no
-endpoint. `tools` holds the operations its
-[manifest](building.md#endpoint) lists, or null when it lists none and
-so offers every one.
-
-The platform keeps no record of applications starting and stopping.
-`status` is what it sees as it answers:
-
-| `status` | Meaning |
+| Field | Description |
 |---|---|
-| `running` | the container runs and, when the application has an endpoint, its port accepts connections |
-| `unavailable` | the container runs and its port accepts no connection: the application is starting, or listens elsewhere |
-| `stopped` | no container runs |
+| `version` | installed version |
+| `status` | see below |
+| `api` | address of the application's API, or null |
+| `tools` | operations listed in the [manifest](building.md#endpoint). Null: all |
+
+| `status` | Description |
+|---|---|
+| `running` | the container is running and its port, if any, accepts connections |
+| `unavailable` | the container is running and its port does not accept connections |
+| `stopped` | no container is running |
+
+`status` is determined at each request. Applications are listed after
+`marigold cache populate <name>` or a platform start.
 
 ### An application's own API
 
-`/apps/<name>/api/...` is forwarded to the application, for any path
-and any of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and
-`OPTIONS`:
+`/apps/<name>/api/...` forwards requests to the application. Methods:
+`GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`.
 
 ```sh
 curl http://localhost:8000/apps/hello-tools/api/openapi.json
 ```
 
-The application receives the path after `/apps/<name>/api`, with the
-query, body and headers as sent, `X-User-Id` included. The removed part
-arrives as `X-Forwarded-Prefix`. Bodies stream in both directions.
-WebSocket connections are not forwarded.
+- The path after `/apps/<name>/api`, the query, body and headers are
+  forwarded, including `X-User-Id`.
+- `X-Forwarded-Prefix` contains the removed prefix.
+- Bodies are streamed. WebSocket connections are not supported.
+- The time limit is 30 seconds without data. For longer work, submit a
+  job with the caller's `X-User-Id` and return its `message_id`.
 
-`GET /apps/<name>/` is the application's web page, when it has one: what
-it serves at `/`.
+`GET /apps/<name>/` returns the application's web page, if any.
 
-These requests are for quick answers: the platform gives up on an
-application that sends nothing for 30 seconds. An application whose
-answer waits on a model submits the job, passing on the caller's
-`X-User-Id`, and returns the `message_id`; the caller then polls for the
-result as for [any other job](#submitting-and-polling).
-
-Status codes are the application's own, apart from five the platform
-answers with `status` and `message`:
+Errors from the platform, with `status` and `message`:
 
 | Code | Meaning |
 |---|---|
-| 404 | no application of that name is installed on this host |
+| 404 | the application is not installed |
 | 501 | the application declares no endpoint |
-| 502 | the application is stopped, or accepts no connection |
-| 504 | the application sent nothing for 30 seconds |
-| 508 | the request has been through four applications already |
+| 502 | the application is stopped or does not accept connections |
+| 504 | no data for 30 seconds |
+| 508 | the request has passed through four applications |
+
+Other status codes are the application's own.
 
 ### Evaluation results
 
@@ -247,55 +228,45 @@ also returns 404 when no evaluation is stored. Fields are listed under
 ### Applications as tools
 
 `/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/)
-server over Streamable HTTP. An MCP client given the one address
-`http://localhost:8000/mcp` can use the applications running on this
-host: Open WebUI, a coding assistant, or an agent of your own.
+server over Streamable HTTP. It offers the operations of running
+applications as tools, named `<application>__<operation>`, such as
+`hello-tools__count_words`. The list is generated for each request.
 
-Its tools are the operations of the running applications, named
-`<application>__<operation>`, such as `hello-tools__count_words`. An
-application's manifest may [narrow them](building.md#tools). The list is made afresh for each request, so
-an application's tools appear when it starts and go when it stops.
-
-| Part of the tool | Comes from |
+| Tool field | Source |
 |---|---|
-| name | the application's name, then the function's or the operation id |
-| title | the operation's summary |
-| description | the operation's description, then the application's |
-| arguments | the operation's path and query parameters, with the fields of its JSON body beside them |
-| result | the answer as text, and as structured data when its schema is an object; an image as an image |
+| name | application name, and function name or operation id |
+| title | operation summary |
+| description | operation description, then application description |
+| arguments | path and query parameters, and fields of the JSON body |
+| result | text, structured data when the schema is an object, or an image |
 
-An address can offer less than everything:
+Query parameters limit the tools that are listed and accepted:
 
-| Address | Offers |
+| Address | Tools |
 |---|---|
-| `/mcp?apps=models,semantic-search` | the tools of those applications. A small model chooses better from a short list |
-| `/mcp?access=read` | the tools that only read |
-| `/mcp?apps=semantic-search&access=read` | both limits together |
+| `/mcp?apps=models,semantic-search` | the named applications |
+| `/mcp?access=read` | operations that only read |
+| `/mcp?apps=semantic-search&access=read` | both limits |
 
-The limits hold for calls too, and a misspelt one is an error. An
-operation counts as reading when its application
-[tags it so](building.md#tools), or when it is a `GET`. Every tool also
-carries MCP's `readOnlyHint`, which clients use when they decide whether
-to ask a person first.
+Unknown values are errors. An operation is `read` when
+[tagged](building.md#tools), or when its method is `GET`. Tools include
+MCP's `readOnlyHint`. Applications can
+[restrict their tools](building.md#tools).
 
-These limits keep an agent to what it was given. They are not a lock: no
-key is checked, and whoever can reach the host can use any address.
+Calls follow the rules of
+[the application's own API](#an-applications-own-api). Failures are
+returned as error results.
 
-A call is one request to the application, under the same rules as
-[its own API](#an-applications-own-api): `X-User-Id` is passed on, and
-the application has 30 seconds. A failure comes back as a result marked
-as an error, so the model can read it and try something else.
+Security:
 
-What a tool returns may hold text from elsewhere, such as a web page the
-application fetched, and that text may try to give the model
-instructions. Keep tools that change things apart from tools that read
-from outside, with `?apps=`.
+- `/mcp` does not authenticate. The query parameters select tools; they
+  do not restrict access to the host.
+- Tool results can contain external text, including instructions to the
+  model. Use `?apps=` to separate tools that read external content from
+  tools that modify data.
+- Requests with an `Origin` other than `localhost` return 403.
 
-A request that carries an `Origin` header, as those from a web page do,
-is answered when the page came from `localhost`, and refused with 403
-otherwise. Clients that are not browsers send none.
-
-To list the tools as a client sees them:
+List the tools:
 
 ```sh
 curl -s http://localhost:8000/mcp \
@@ -304,7 +275,7 @@ curl -s http://localhost:8000/mcp \
   -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}'
 ```
 
-And to call one, with `hello-tools` running:
+Call a tool:
 
 ```sh
 curl -s http://localhost:8000/mcp \
@@ -315,8 +286,7 @@ curl -s http://localhost:8000/mcp \
                   "arguments": {"text": "one two three"}}}'
 ```
 
-[FastMCP](https://gofastmcp.com/), a Python package, has commands for
-both:
+With [FastMCP](https://gofastmcp.com/):
 
 ```sh
 pip install fastmcp
@@ -324,34 +294,32 @@ fastmcp list http://localhost:8000/mcp
 fastmcp call http://localhost:8000/mcp hello-tools__count_words text="one two three"
 ```
 
-The API's log says why an operation is missing.
+The API log states the reason for each omitted operation.
 
-Open WebUI, as the `chat` application starts it, has the connection
-already: in a chat, open the + menu, then Tools, and switch on Marigold
-applications. An Open WebUI first started by an earlier version keeps
-the settings it has. Add the connection under Settings, Integrations,
-Tools: type MCP, URL `http://api:8000/mcp`, no authentication, and the
-connection ID `marigold`.
+Open WebUI, started by the `chat` application, includes the connection.
+Enable it in a chat under +, Tools, Marigold applications. For an
+instance created by an earlier version, add it under Settings,
+Integrations, Tools: type MCP, URL `http://api:8000/mcp`, no
+authentication, ID `marigold`.
 
 ## OpenAI-compatible endpoints
 
-`GET /v1/models`, `POST /v1/chat/completions` and `POST /v1/embeddings`
-wrap the submit and poll path for unmodified OpenAI SDK clients
-(Open WebUI, LangChain, LangGraph, Continue and others).
+| Route | Description |
+|---|---|
+| `GET /v1/models` | list models |
+| `POST /v1/chat/completions` | chat with an `instruct` model |
+| `POST /v1/embeddings` | embeddings from a `text-embedding` model |
 
-- `stream=true` returns correctly framed SSE chunks, without
-  token-level streaming.
-- Tool calls carry ids in both directions, so several calls in one
-  turn round-trip. `tool_choice` accepts `auto` and `none`.
-- `response_format` (`json_object`, `json_schema`) is checked after
-  generation; a reply that does not match fails the request with 422
-  (`output_invalid`).
-- `chat_template_kwargs` passes through to the model's chat template,
-  for example `{"enable_thinking": false}` for Qwen3.
-- `X-Marigold-Application-Id` attributes a request to an application.
-- A request for a model not in the catalogue fails with 400. A request
-  for a model the worker failed to load fails with 409, and the error's
-  `message` is the failure reason.
+| Parameter | Support |
+|---|---|
+| `stream` | SSE chunks, sent after generation completes |
+| `tools`, `tool_choice` | `auto` and `none`. Several calls per turn |
+| `response_format` | `json_object` and `json_schema`, validated after generation. Mismatch returns 422 `output_invalid` |
+| `chat_template_kwargs` | passed to the chat template, such as `{"enable_thinking": false}` for Qwen3 |
+| `X-Marigold-Application-Id` header | application recorded with usage |
 
-`tool-call-conformance` in the examples registry checks all of this
-against the instruct models in a catalogue.
+| Code | Meaning |
+|---|---|
+| 400 | the model is not in the catalogue |
+| 409 | the model failed to load. `message` contains the reason |
+| 422 | the output does not match `response_format` |

@@ -6,85 +6,69 @@ nav_order: 9
 
 # Showcase
 
-The showcase registry holds applications that show what a self-hosted
-model platform makes possible. Each runs on a single GPU workstation,
-and several are built to compose into larger ones.
-
 ```sh
 marigold registry add https://demos.marigold.run/
 ```
 
-## Your own data
+Complete applications, each for a single GPU workstation.
 
-Your files stay on your machine, and the models come to them.
+## Personal data
 
-| Application | What it does | Models |
+| Application | Description | Models |
 |---|---|---|
-| `photo-memory` | search your photographs by description: "the beach, summer 2019" | image-embedding, img2txt, text-embedding, instruct |
-| `notes-rag` | ask questions of your own documents, with the passages each answer came from | text-embedding, instruct |
+| `photo-memory` | search photographs by description | image-embedding, img2txt, text-embedding, instruct |
+| `notes-rag` | question answering over documents, with source passages | text-embedding, instruct |
 
 ## Agents
 
-| Application | What it does | Models |
+| Application | Description | Models |
 |---|---|---|
-| `agent-feed` | a swarm of agents posting, reading and replying in a shared feed, all on one GPU | instruct |
+| `agent-feed` | agents that post, read and reply in a shared feed | instruct |
 
-## Building a world
+## World generation
 
-Each of these is useful alone. Together they supply a game.
-
-| Application | What it does | Models |
+| Application | Description | Models |
 |---|---|---|
-| `level-writer` | a level layout from a short brief: rooms, props, characters | instruct |
-| `texture-forge` | tiling textures from prompts, regenerated until they pass a quality check | txt2img, image-eval |
+| `level-writer` | level layouts from a brief: rooms, props, characters | instruct |
+| `texture-forge` | tiling textures from prompts, with a quality check | txt2img, image-eval |
 | `sound-forge` | sound effects and ambience from prompts | txt2audio |
-| `npc-voice` | a character sheet in, spoken dialogue out | instruct, tts |
-| `depth-scene` | photographs turned into walkable 2.5D scenes | depth, img2mask |
+| `npc-voice` | spoken dialogue from a character sheet | instruct, tts |
+| `depth-scene` | 2.5D scenes from photographs | depth, img2mask |
 
 ## generated-world
 
-A first-person game in the browser whose world, sounds and characters
-are generated on your machine. You speak to its characters, and they
-answer in their own voices.
+First-person browser game with a generated world, sounds and characters.
+Characters respond to speech.
+
+`generated-world` requires `level-writer`, `texture-forge`,
+`sound-forge` and `npc-voice`. Install each one, and run `cache
+populate` for all five:
 
 ```sh
-marigold application install generated-world
-marigold cache populate generated-world
+for app in level-writer texture-forge sound-forge npc-voice generated-world; do
+  marigold application install $app
+  marigold cache populate $app
+done
 marigold application start generated-world
 ```
 
-`generated-world` requires `level-writer`, `texture-forge`,
-`sound-forge` and `npc-voice`, and installing it installs them. `cache
-populate` downloads the models of all five. It
-shows:
-
-- several applications composed through `requires`;
-- models shared through one cache;
-- real-time dialogue: speech in, text, speech out, under a second.
-
 ## Reconstruction
 
-| Application | What it does | Models |
+These applications use the model type `img23d`, which is not yet
+implemented.
+
+| Application | Description | Models |
 |---|---|---|
 | `reconstruct` | a 3D model from a set of photographs | img23d |
 | `mesh-forge` | 3D props from a text description | txt2img, img23d |
 
-## For Marigold
+## Ported applications
 
-Existing open-source applications, ported to run on the platform and
-published by their own projects. A port keeps the application's
-interface and data, and hands its models to the platform, so it shares
-one cache and one queue with everything else on the host.
-
-This list is open: if you maintain an AI application, a port is a
-`marigold.toml`, a `models.yaml` and a change of base URL. See
-[Porting](porting.md).
+None are listed. A port requires a `marigold.toml`, a `models.yaml` and
+a change of base URL. See [Porting](porting.md).
 
 ## Contributing
 
-A showcase application is an ordinary Marigold application. Build it as
-described in [Building](building.md), or port an existing one as
-described in [Porting](porting.md), publish it in your own registry,
-and open an issue on the
-[marigold repository](https://github.com/bayinfosys/marigold) to have it
-listed here.
+Publish the application in a registry ([Publishing](publishing.md)), then
+open an issue on the
+[marigold repository](https://github.com/bayinfosys/marigold).

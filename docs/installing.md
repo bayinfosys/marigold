@@ -13,15 +13,16 @@ marigold cache populate chat
 marigold application start chat
 ```
 
-`registry add` records a registry in `marigold-host.toml`. `install`
-finds the application in your registries, downloads its archive,
-checks it against the sha256 in the registry's index, unpacks it,
-checks its files against the index's [digest](manifests.md) and
-installs it. `cache populate` downloads the models it declares.
-`start` runs it.
+| Command | Action |
+|---|---|
+| `registry add` | record a registry in `marigold-host.toml` |
+| `application install` | download, verify and extract an application |
+| `cache populate` | download its models |
+| `application start` | start the platform and the application |
 
-`install` also takes an archive file, such as one built with
-`application create`.
+`install` verifies the archive against the index sha256 before
+extraction, and the files against the index [digest](manifests.md)
+afterwards. It also accepts an archive file.
 
 ## Choosing a version
 
@@ -29,38 +30,30 @@ installs it. `cache populate` downloads the models it declares.
 marigold application install chat@v0.0.2
 ```
 
-A version is the tag of the registry that published it. With no
-version, the highest is installed. Installing another version replaces
-the installed one.
+Versions are registry tags. The default is the highest version.
+Installing another version replaces the installed one.
 
 ## Dependencies
-
-An application can use other applications, declared in its
-`marigold.toml`:
 
 ```toml
 [application]
 requires = ["texture-forge>=0.2", "npc-voice>=0.1"]
 ```
 
-Requirements are recorded but not yet resolved: install each one
-before the application that needs it.
+Requirements are recorded but not resolved. Install each required
+application separately.
 
 ## Several registries
 
 ```sh
 marigold registry add https://apps.example.org/
-marigold registry add apps https://apps.example.org/     # with a local name
+marigold registry add apps https://apps.example.org/     # with a label
 marigold registry list
 marigold registry remove https://apps.example.org/
 ```
 
-Registries are searched in the order they were added. The first that
-lists a name supplies it, so a registry further down the list can never
-replace an application from one above it.
-
-Each registry is a `[[registry]]` entry in `marigold-host.toml`, in
-search order:
+Registries are searched in the order of their `[[registry]]` entries in
+`marigold-host.toml`. The first registry that lists a name supplies it.
 
 ```toml
 [[registry]]
@@ -71,59 +64,42 @@ name = "examples"                  # optional
 url = "https://apps.example.org/"
 ```
 
-A name is recorded and shown by `registry list`; nothing resolves by
-it yet. Registries are plain HTTP(S); Marigold sends no credentials.
+Names are labels only. Registries are accessed over HTTP(S) without
+credentials.
 
 ## Models
 
 ```sh
-marigold cache populate platform-model-test
+marigold cache populate <name>            # download and register models
+marigold cache populate <name> --prune    # also remove undeclared models
+marigold cache list                       # cached model names
+marigold cache inspect [model]            # size, revision, file count
+marigold cache validate <name>            # validate models.yaml
 ```
 
-Downloading models is always an explicit step: it is long and heavy,
-and nothing else triggers it. Run it after installing, on a fast
-connection or before going offline. An application whose models are
-not cached starts, and its requests to the missing models fail.
-
-Gated Hugging Face models need `HF_TOKEN` in the environment. A model
-already in the cache is used as it is, by every application that
-declares it. Uninstalling an application leaves the cache unchanged;
-`cache populate --prune` removes cached models the given application
-does not declare.
-
-```sh
-marigold cache list               # cached model names
-marigold cache inspect [name]     # sizes, revisions, location
-marigold cache validate <name>    # check its models.yaml, no download
-```
+Gated models require `HF_TOKEN` in the environment. Cached models are
+shared by all applications and retained on uninstall. Requests for
+models that are not cached fail.
 
 ## Managing installed applications
 
 ```sh
-marigold application list                  # name, version, registry
-marigold application status <name>
+marigold application list                  # name, version, digest, registry
+marigold application status <name>         # container status
 marigold application logs <name>
 marigold application stop <name>
-marigold application verify [name]         # files against the installed digest
+marigold application verify [name]         # compare files with the digest
 marigold application uninstall <name>
 ```
 
-`marigold app` is an alias for `marigold application`.
+`marigold app` is an alias of `marigold application`.
 
-`verify` recomputes an application's [digest](manifests.md) from its
-installed files and prints one line: `ok`, or `files changed since
-install` with both digests. With no name it checks every installed
-application, one line each, and exits 1 when any has changed, so it
-runs unattended from cron or CI:
-
-```sh
-marigold application verify || echo "an installed application has changed"
-```
+`verify` checks one application, or all when no name is given. The exit
+status is 1 if any file has changed.
 
 ## What to check first
 
-An application runs its own code in a container on your host, with
-access to the platform API. The digest check confirms that the archive
-is the one the registry lists. It says nothing about who wrote it.
-Read the application's catalogue page and source before installing:
-its models page shows every model it will download.
+Applications run their own code in a container with access to the
+platform API. The checksum verifies that the archive matches the
+registry. It does not verify the author. Review the application's
+catalogue page, models and source before installing.

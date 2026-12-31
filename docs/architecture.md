@@ -1,16 +1,13 @@
 ---
 title: Architecture
-description: How the running Marigold system is divided into platform, application and instance, and what each part may touch.
+description: "Components of a running Marigold system: layers, networks, mounts, data, events and failure handling."
 nav_order: 14
 ---
 
-# Marigold -- Architecture
+# Architecture
 
-How the running system is divided, what each part may touch, and why.
-The reasoning is in [PRINCIPLES.md](PRINCIPLES.md) (principles 6 and 7); this document
-describes the result.
-
----
+Components of a running system, and the resources each can access. See
+[Principles](principles.md) for the reasons.
 
 ## Overview
 
@@ -49,134 +46,99 @@ flowchart LR
     WRK -->|results| PG
 ```
 
----
-
 ## Three layers
 
-**Platform.** Postgres, the API, the worker and the cache container.
-One per host, shared by every application. Compose project `marigold`.
-Configured entirely by `marigold-host.toml`, so it starts, stops and
-reports with no application in hand:
+### Platform
 
-    marigold platform start
-    marigold platform status
-    marigold platform logs [service]
-    marigold platform stop
+Postgres, the API, the worker and the cache container. One per host.
+Compose project `marigold`, configured by `marigold-host.toml`.
 
-**Application.** A directory or archive holding `marigold.toml`, one or
-more `models.yaml` files, and the code that uses them. Installed into
-the cache under its name. See [Building](building.md).
+```sh
+marigold platform start
+marigold platform status
+marigold platform logs [service]
+marigold platform stop
+```
 
-**Instance.** An application's code running in its own container,
-compose project `marigold-<application>`. Started, stopped and replaced
-without touching the platform or any other application.
+`platform stop` stops all applications first. The platform's project
+owns the `marigold-applications` network, which instances require.
 
-    marigold application start <name>
-    marigold application status <name>
-    marigold application logs <name>
-    marigold application stop <name>
+### Application
 
-`application start` brings the platform up first when it is not already
-running. Several applications share one platform; stopping one leaves
-the others and the platform running. A platform service an application
-adds through its `compose_files`, such as chat's `open-webui`, joins
-the platform when the application starts, and stops with the
-application unless another application adds it too. `platform stop`
-stops every application first, then the platform: the platform's compose project
-owns the `marigold-applications` network, and removing it beneath a
-stopped instance leaves that instance unable to start.
+A directory or archive with `marigold.toml`, `models.yaml` and code,
+installed in the cache by name. See [Building](building.md).
 
-**Evals.** What scores an application, in a container of its own from the
-image `marigold-evals`. `application evaluate` starts it in the
-application's project, and it exits when it is done. It reaches the
+### Instance
+
+Application code in its own container. Compose project
+`marigold-<application>`.
+
+```sh
+marigold application start <name>
+marigold application status <name>
+marigold application logs <name>
+marigold application stop <name>
+```
+
+`application start` starts the platform if required. `application stop`
+does not affect the platform or other applications. Services added by
+`compose_files` stop when no running application requires them.
+
+### Evals
+
+A temporary container from the image `marigold-evals`, started in the
+application's project by `application evaluate`. It calls the
 application through the platform's API. See [Evals](evals.md).
-
----
 
 ## Code layers
 
-The subpackages of `marigold`, under `package/src/marigold`, sit in
-four layers. A component imports only from layers below its own, and
-components in one layer import none of each other. Each component is
-the subpackage of that name: cli is `marigold.cli`.
+Subpackages of `marigold` in `package/src/marigold`. A component imports
+from lower layers only, and not from components in its own layer.
 
-| Layer | Components |
+| Layer | Components | Content |
+|---|---|---|
+| 3 entry points | cli, tools | CLI, cache container |
+| 2 services | api, models | API, worker and handlers. Connected by the queue and tables only |
+| 1 adapters | backend | Postgres implementations of the core interfaces |
+| 0 core | core | types, schemas, settings, catalogue, queue and notification interfaces |
+
+`evals` is a separate program in its own container, and uses the API.
+
+## Gateways
+
+| Component | Function |
 |---|---|
-| 3 entry points | cli, tools |
-| 2 services | api, models |
-| 1 adapters | backend |
-| 0 core | shared |
+| cache container | downloads weights, reads installed applications, creates tables, writes the catalogue. The only component that requires outbound access or writes the model cache |
+| API | receives requests from applications and external clients, forwards requests to applications, serves tools at `/mcp`. The only component on both networks |
 
-- **core**: types, schemas, settings, the catalogue, and the queue and
-  notification interfaces. It imports nothing from the other layers.
-- **adapters**: the Postgres implementations of the core interfaces.
-- **services**: the API and the worker with its handlers. They meet
-  only through the queue and the tables, never through an import.
-- **entry points**: the CLI, and cache-init, which loads handlers to
-  download their models.
+The worker uses Postgres and the model cache, which is mounted
+read-only. It makes no outbound connections (`HF_HUB_OFFLINE` is set).
 
----
-
-## Two gateways
-
-Two components face outward. Everything else is internal.
-
-**The cache container** is the gateway for artefacts. It downloads
-weights, reads installed applications, creates the platform's tables,
-and writes the catalogue: the models in the cache, and the applications
-installed. It is the only component that needs outbound
-network access, and the only one that writes the model cache.
-
-**The API** is the gateway for requests. Applications and external
-clients submit work, poll results, and read the catalogue through it.
-It is the only component on both networks. At `/mcp` it offers running
-applications' operations to language models as tools; an application
-describes its operations and the API speaks the protocol.
-
-The worker talks to Postgres and reads the cache. It makes no outbound
-calls: `HF_HUB_OFFLINE` is set, and the cache is mounted read-only.
-
-Authentication is the deployment's concern. Marigold trusts the
-`X-User-Id` header it receives; a proxy or load balancer in front of
-the API authenticates callers and sets it.
-
----
+The API trusts the `X-User-Id` header; see
+[Authentication](configuration.md#authentication).
 
 ## Networks
 
-| Network | Members | Purpose |
-|---|---|---|
-| `marigold-core` | postgres, worker, cache-init, api | platform internals |
-| `marigold-applications` | api, databases, every instance | the only route from an application to the platform |
+| Network | Members |
+|---|---|
+| `marigold-core` | postgres, worker, cache-init, api |
+| `marigold-applications` | api, databases, all instances |
 
-The platform's Postgres publishes no port on the host. Containers on `marigold-core`
-reach it as `postgres:5432`; nothing else can. For a shell:
+The API publishes port 8000 on the host. Instances and databases publish
+no ports. The API reaches each instance as `app-<name>`, and determines
+its status from that name.
 
-    docker compose -p marigold exec postgres psql -U marigold
+`databases` is a Postgres server for applications. It starts with the
+first application that sets `database = true`, and runs until `platform
+stop`. Each application has its own database and role, without access to
+other databases.
 
-The API publishes port 8000 on the host for external clients. It
-forwards `/apps/<name>/api/...` to the instance, so a client reaches an
-application through the same gateway, and an instance publishes no port.
+Database shells:
 
-Each instance answers there as `app-<name>`, which is how the API
-reaches it. The platform holds no record of instances: the CLI starts
-and stops them through Docker, and the API finds out whether one is
-running by looking for that name.
-
-`databases` is a second Postgres server, for applications. It joins the
-platform when an application with `database = true` starts, and stays
-until `platform stop`. Each application has a database and a role of its
-own name there, and no role may connect to another's database. The two
-servers share nothing: heavy queries or a crash on one leave the other
-alone. For a shell:
-
-    docker compose -p marigold exec databases psql -U marigold_admin <application>
-
-Both networks are created by the platform's compose file with fixed
-names, and joined as external by the executor's, which is how two
-compose projects share them.
-
----
+```sh
+docker compose -p marigold exec postgres psql -U marigold
+docker compose -p marigold exec databases psql -U marigold_admin <application>
+```
 
 ## Mounts
 
@@ -191,39 +153,30 @@ compose projects share them.
 | `data/postgres` | -- | -- | -- | -- (postgres only) |
 | `data/databases` | -- | -- | -- | -- (databases only) |
 
-The CLI, on the host, writes under `data/applications`: the installed
-index (`installed.json`), the archives (`_archives/`) and the extracted
-trees (`_src/`). `marigold cache init` creates the layout with the
-invoking user's ownership; directories Docker creates for a bind mount
-are owned by root.
+The CLI writes `data/applications` on the host. `marigold cache init`
+creates the layout with the user's ownership.
 
-In `s3` mode the worker and the API reach the object store by endpoint
-instead, and `data/outputs` is unused. The access design is the same
-as the database's: the worker writes, the API reads.
-
----
+With `outputs = "s3"` or `"azure"`, `data/outputs` is not used.
 
 ## Data directories
 
-Every piece of state lives under the cache root's `data/`. Delete a
-directory only with the platform stopped (`marigold platform stop`).
+All state is stored in `data/` under the cache root. Stop the platform
+before deleting a directory.
 
-| Directory | Holds | Deleting it |
+| Directory | Content | Effect of deletion |
 |---|---|---|
-| `data/postgres` | the platform database: the catalogue and failure marks, queues, results, usage, worker environments, lifecycle events | loses queued requests, results, usage and event history. The next start creates empty tables, and `cache populate` re-registers each application's models without downloading them |
-| `data/models` | downloaded weights, shared by every application | removes every model. Catalogue rows remain and their loads fail; `cache populate` downloads each application's models again |
-| `data/applications` | the installed index (`installed.json`), archives (`_archives/`), extracted trees (`_src/`) and each application's `outputs/` | uninstalls every application and removes its outputs. Cached models and catalogue rows remain; reinstall each application |
-| `data/databases`, `data/databases.key` | the applications' databases, and the key their passwords are made from | loses every application's database. Delete both together: a new key does not open the old data |
-| `data/webui` | Open WebUI's own database: chats, users, settings | resets Open WebUI to a first start |
-| `data/outputs` | binary inference outputs | breaks `GET /outputs/{message_id}/{field}` for every completed job that wrote one |
-| `data/tmp` | worker offload space | nothing a stopped worker needs |
+| `data/postgres` | platform database: catalogue, queues, results, usage, workers, events | queued requests, results, usage and events are lost. Run `cache populate` for each application to restore the catalogue |
+| `data/models` | model weights | models must be downloaded again with `cache populate` |
+| `data/applications` | `installed.json`, `_archives/`, `_src/`, and each application's `outputs/` and `evals/` | applications are uninstalled, and their outputs and evaluation results are lost |
+| `data/databases`, `data/databases.key` | application databases and their password key | application databases are lost. Delete both together |
+| `data/webui` | Open WebUI chats, users and settings | Open WebUI is reset |
+| `data/outputs` | binary outputs | `GET /outputs/{message_id}/{field}` fails for existing results |
+| `data/tmp` | worker offload space | none |
 
-`data/postgres`, `data/databases` and `data/webui` belong to the users those containers
-run as, so deleting them takes `sudo`.
+`data/postgres`, `data/databases` and `data/webui` are owned by
+container users. Deletion requires `sudo`.
 
 ### Resetting the database
-
-Clearing the database keeps every downloaded weight:
 
 ```sh
 marigold platform stop
@@ -232,17 +185,9 @@ marigold platform start
 marigold cache populate <application>     # for each installed application
 ```
 
-`platform start` creates a fresh database and its tables. `cache
-populate` finds each model already in the cache, downloads nothing,
-and writes its catalogue row and queue.
-
----
+Models are not downloaded again.
 
 ## Access model
-
-Each component owns what it writes. The table is the design; roles and
-per-component DSNs are not yet enforced, so today every component
-connects as the same Postgres user.
 
 | Table | cache-init | worker | api |
 |---|---|---|---|
@@ -253,16 +198,11 @@ connects as the same Postgres user.
 | events | create | write | write, read |
 | applications | write | -- | read |
 
-Table creation belongs to the cache container, which runs before
-anything is served on every platform start. The worker still creates
-four tables of its own at startup; that is the one remaining
-exception, recorded in TODO.md.
+This is the intended design. It is not enforced: all components use one
+Postgres role. Current exceptions:
 
-Model failure state (`failed_reason`) is written by the worker onto the
-catalogue row today. Under enforced roles it moves to a table the
-worker owns, so the catalogue stays a record of cache contents.
-
----
+- the API and the worker create missing tables at start
+- the worker writes `failed_reason` to the catalogue
 
 ## Inference flow
 
@@ -284,18 +224,13 @@ sequenceDiagram
     A-->>C: 200 {status, result}
 ```
 
-Text and vector outputs are stored in Postgres. Binary outputs are
-written under the cache's `data/outputs`.
-
----
+Text and vector outputs are stored in Postgres. Binary outputs are stored
+in `data/outputs` or object storage.
 
 ## Lifecycle events
 
-The API and the worker publish an event at each change of state, and
-each is stored as a row in the `events` table, keyed by model
-(`WORKER#<model hash>`) and sorted by timestamp, then event type
-(`EVENT#<timestamp>#<event type>`). A model's history survives
-restarts and log rotation. Rows have no TTL and accumulate.
+Events are stored in the `events` table with key `WORKER#<model hash>`
+and sort key `EVENT#<timestamp>#<event type>`. They do not expire.
 
 | Event | Published by | When |
 |---|---|---|
@@ -309,10 +244,11 @@ restarts and log rotation. Rows have no TTL and accumulate.
 | `WORKER_IDLE` | worker | the queue empties, once per idle period |
 | `WORKER_EXITING` | worker | the model is released |
 
-Every worker event carries `model_name`, `model_type`, `model_hash`,
-`worker_id` and `hostname`; request events carry the `message_id` and
-`user_id`, and `REQUEST_ERROR` the error. The load events carry what a
-load decided:
+Worker events contain `model_name`, `model_type`, `model_hash`,
+`worker_id` and `hostname`. Request events also contain `message_id` and
+`user_id`. `REQUEST_ERROR` contains the error.
+
+Additional fields of load events:
 
 | Field | `MODEL_LOADED` | `MODEL_LOAD_FAILED` |
 |---|---|---|
@@ -320,92 +256,61 @@ load decided:
 | `footprint_bytes` | the weights' memory footprint | as far as the load reached |
 | `dtype` | the model's dtype | as far as the load reached |
 | `placement` | bytes on each device, such as `{"cuda:0": ..., "cuda:1": ...}`; `{"cpu": footprint}` on a worker with no CUDA device | -- |
-| `cpu_offload_bytes` | bytes off the GPU, also recorded with each request's usage | -- |
+| `cpu_offload_bytes` | bytes off the GPU, recorded with usage | -- |
 | `free_vram_b`, `total_vram_b`, `usable_vram_b` | VRAM across devices after the load | -- |
 | `error` | -- | the message recorded as `failed_reason` |
 
----
-
 ## The catalogue
 
-A catalogue row means a model's weights are in the cache. `marigold
-cache populate <name>` reads the application's models.yaml inside the
-cache container, downloads what is missing, and registers each model as
-its weights are confirmed: queue first, then row. A model that fails to
-download gets no row.
+A row states that a model's weights are in the cache. `marigold cache
+populate <name>` downloads missing models, then creates each model's
+queue and row. Failed downloads create no row.
 
-The catalogue is host-wide. Rows accumulate across applications and are
-never removed by uninstalling one: a cached model stays available to
-every application.
+The catalogue is shared by all applications. Uninstalling an application
+does not remove rows.
 
-The API answers accordingly:
-
-| Response | Meaning |
+| API response | Meaning |
 |---|---|
-| 400 unknown model | not in the catalogue: not cached, or never declared |
-| 409 model load failed | cached, but the worker could not load it |
-| 503 | platform tables not yet created |
+| 400 | the model is not in the catalogue |
+| 409 | the model failed to load |
+| 503 | the platform's tables do not exist |
 
----
+## Failure handling
 
-## Failure containment
-
-A model that fails to download is reported by `cache populate` and gets
-no row; every other model proceeds. A model that fails to load is
-marked by the worker, its queue drained with errors, and further
-submissions rejected with 409; the worker moves on. An application that
-fails exits in its own container; the platform and other applications
-are unaffected. An application whose platform stops keeps running and
-fails its API calls, visibly, in its own logs.
+| Failure | Result |
+|---|---|
+| model download | reported by `cache populate`. Other models continue |
+| model load | model marked as failed. The worker continues with other models |
+| application | its container exits. Other components are unaffected |
+| platform stopped externally | applications continue, and their API calls fail |
 
 ### Model load failure
 
-The worker applies the model's settings, loads it and checks that its
-weights fit in VRAM. Failure at any of these steps:
+A load fails when the loader raises an error or the weights do not fit in
+VRAM. The worker:
 
-- publishes `MODEL_LOAD_FAILED` with the error message;
-- writes an error result, code `model_load_failed`, for every message
-  queued for the model, and deletes the messages;
-- records the error as `failed_reason` on the model's catalogue row.
+1. publishes `MODEL_LOAD_FAILED`
+2. ends each queued request with the error `model_load_failed`
+3. records the error in `failed_reason`
 
-The message gives the reason: an exception from the loader, or for a
-model that does not fit, the tensors left off the GPU and the free and
-total memory of each device.
+For insufficient VRAM, the message lists the tensors left off the GPU and
+the free and total memory of each device.
 
-While `failed_reason` is set, the API answers a submission for the
-model with 409 and the reason as `message`, writing no result and
-queueing nothing; `POST /v1/chat/completions` returns the same 409.
-The worker drains anything that reaches the model's queue by another route.
-
-`marigold cache populate <application>` writes each model's row afresh
-from models.yaml, which clears `failed_reason`, and the next request
-loads the model again. A request that ended in an error is not served
-from the results cache: repeating it submits it again.
-
----
+While `failed_reason` is set, requests for the model return 409 and are
+not queued. `marigold cache populate <application>` clears it. Requests
+that ended in an error are not cached and can be repeated.
 
 ## Scaling
 
-The worker serves one model at a time, choosing the deepest queue on
-each sweep. Several applications sharing one worker queue behind one
-another, which is how a fleet of agents runs on a single local GPU.
-Queue claims use `SELECT ... FOR UPDATE SKIP LOCKED`, so adding workers
-is safe at the message level; assigning models to specific workers is
-future work, recorded in TODO.md.
-
----
+A worker serves one model at a time and selects the longest queue.
+Workers claim messages with `SELECT ... FOR UPDATE SKIP LOCKED`, so
+several workers can share a database. Models cannot yet be assigned to
+specific workers, other than by the contents of each cache.
 
 ## Known gaps
 
-- Postgres roles per component are designed and not enforced.
-- The worker still creates its own tables at startup.
-- `marigold-core` has a route out; making it internal needs the cache
-  container on a separate egress network.
-- Application archives are extracted with `filter="data"` and no limit
-  on uncompressed size or member count.
-- The installed index is written by the CLI on the host, outside any
-  container's ownership.
-- `marigold-host.toml` is found relative to the working directory
-  before the home directory, so changing directory can change which
-  cache and platform the CLI addresses. `--host-config` or
-  `MARIGOLD_HOST_CONFIG` fixes it.
+- Postgres roles per component are not implemented.
+- `marigold-core` permits outbound connections. The cache container
+  requires a separate network before this can be removed.
+- Extraction of application archives has no limit on size or member
+  count.

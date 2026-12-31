@@ -21,8 +21,6 @@ Evaluations run in the `marigold-evals` container and call the
 application at `/apps/<name>/api`. They are independent of the
 application's language and image.
 
----
-
 ## Files
 
 ```
@@ -109,8 +107,6 @@ sent to an `instruct` model require `prompt` or `messages`.
 
 Values range from 0 to 1. Failed rows score 0.
 
----
-
 ## application evaluate
 
 ```
@@ -151,8 +147,6 @@ animals
 Requirements: a running worker and, for an application with an API, a
 running application.
 
----
-
 ## application evals status
 
 ```
@@ -186,8 +180,6 @@ suggested commands
 | `stopped` | interrupted, or ended by an error. Resumed by the next evaluation |
 | `failed` | complete, with failed rows. Failed rows are retried by the next evaluation |
 | `finished` | complete, without failed rows |
-
----
 
 ## application evals export
 
@@ -245,8 +237,6 @@ Fields of a row. Every row has every field.
 The document contains the rows' inputs and outputs. The exporter adds no
 user name or host name.
 
----
-
 ## Storage
 
 Results are stored in the cache under `data/applications/<name>/evals/`.
@@ -277,8 +267,6 @@ Limitations:
   request body. They are reused after a change to the host.
 - Model usage is recorded for direct model calls only.
 - A stopped worker remains in `/status/system` for up to 3 minutes.
-
----
 
 ## Step overrides
 
@@ -325,8 +313,6 @@ def load(dataset):
 Available imports: modules in `evals/`, `marigold.evals`, and the
 packages of the [image](#image).
 
----
-
 ## Datasets with a url
 
 The [`fetch`](https://stdlib.marigold.run/) application downloads the
@@ -343,8 +329,6 @@ Later evaluations use the stored file.
 If the address fails, obtain the file from another source and save it
 under that name. A repackaged copy has a different sha256; supply it with
 `--add-data`.
-
----
 
 ## Image
 
@@ -374,8 +358,6 @@ image = "my-evals"
 
 An image without a tag uses the platform's tag. To build from source:
 `make build/evals`.
-
----
 
 ## See also
 
