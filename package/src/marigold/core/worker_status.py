@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from dynawrap.backends.base import DBBackend
 
 from marigold.core.db_models import WorkerEnvironment, WorkerStatus
+from marigold.core.responses import Hardware
 
 # Seconds between a worker's reports.
 REPORT_INTERVAL = 60
@@ -15,9 +16,6 @@ RUNNING_WITHIN = 3 * REPORT_INTERVAL
 # Number of recent reports to read. Workers report at intervals and on
 # every model change.
 RECENT_REPORTS = 1000
-
-# Fields that identify a worker, a start or a record version.
-IDENTITY = {"worker_id", "hostname", "started_at", "schema_version"}
 
 
 def running_workers(
@@ -39,18 +37,20 @@ def running_workers(
     ]
 
 
-def hardware(environments: list[WorkerEnvironment | None]) -> list[dict]:
-    """Return the distinct worker environments, without worker identity.
+def hardware_of(environment: WorkerEnvironment) -> Hardware:
+    """Return a worker's environment without its identity."""
+    return Hardware.model_validate(environment.model_dump(include=set(Hardware.model_fields)))
+
+
+def distinct_hardware(environments: list[WorkerEnvironment | None]) -> list[Hardware]:
+    """Return the distinct worker environments.
 
     Identical hardware gives an identical result after a restart.
     """
-    distinct = []
+    distinct: list[Hardware] = []
 
     for environment in environments:
-        if environment is None:
-            continue
-        details = environment.model_dump(mode="json", exclude=IDENTITY)
-        if details not in distinct:
-            distinct.append(details)
+        if environment and (hardware := hardware_of(environment)) not in distinct:
+            distinct.append(hardware)
 
-    return sorted(distinct, key=repr)
+    return sorted(distinct, key=lambda hardware: repr(hardware.model_dump(mode="json")))

@@ -13,10 +13,16 @@ import tempfile
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypeVar
 
 import httpx
 
+from pydantic import TypeAdapter, ValidationError
+
 from marigold.core import model_cache
+from marigold.core.responses import (
+    Hardware, ModelDetail, ModelSummary, Percentiles, PlatformStatus, ServiceStatus, UsageTotals, WorkerReport,
+)
 
 from marigold.cli import applications, archives, databases, manifest, registries, registry
 from marigold.cli.registry_config import REGISTRY_CONFIG_NAME, load_registry_config
@@ -61,6 +67,8 @@ from marigold.cli.paths import (
     container_path,
     ensure_cache_layout,
 )
+
+T = TypeVar("T")
 
 
 def _application(target: str) -> tuple[Path, dict, dict]:
@@ -328,22 +336,23 @@ def cmd_status_platform(args):
 def _print_status(base: str):
     """Print version, host model settings and workers from the API."""
     try:
-        status, platform, workers = (_api_get(base, f"/status{path}") for path in ("", "/platform", "/workers"))
+        status = _api_get(base, "/status", ServiceStatus)
+        platform = _api_get(base, "/status/platform", PlatformStatus)
+        workers = _api_get(base, "/status/workers", list[WorkerReport])
     except httpx.HTTPError:
         print(f"\nthe platform does not answer at {base}")
         return
 
-    print(f"\nmarigold {status['version']}, since {status['started_at']}")
+    print(f"\nmarigold {status.version}, since {status.started_at}")
 
-    if platform["models"]:
-        print(f"  [models] {json.dumps(platform['models'])}")
+    if platform.models:
+        print(f"  [models] {json.dumps(platform.models)}")
 
     for worker in workers:
-        details = worker["environment"] or {}
-        devices = ", ".join(details.get("device_names", [])) or details.get("cpu") or "unknown hardware"
-        model = worker["model"]
-        held = f"holds {model['type']}/{model['name']}" if model else "holds no model"
-        print(f"  worker {worker['worker_id']}: {devices}; {held}")
+        details = worker.environment or Hardware()
+        devices = ", ".join(details.device_names) or details.cpu or "unknown hardware"
+        held = f"holds {worker.model.type.value}/{worker.model.name}" if worker.model else "holds no model"
+        print(f"  worker {worker.worker_id}: {devices}; {held}")
 
     if not workers:
         print("  no worker has reported in the last few minutes")
@@ -356,17 +365,9 @@ def _usage_filters(args) -> dict:
 
 def cmd_status_usage(args):
     """Print usage totals for each model and application."""
-    base = load_host_config().api_url()
+    totals = _api_get(load_host_config().api_url(), "/status/usage", list[UsageTotals], **_usage_filters(args))
 
-    try:
-        response = httpx.get(f"{base}/status/usage", params=_usage_filters(args), timeout=60)
-    except httpx.HTTPError as e:
-        sys.exit(f"marigold: no response from {base} ({e})")
-
-    if response.is_error:
-        sys.exit(f"marigold: {base}/status/usage returned HTTP {response.status_code}: {response.text}")
-
-    if not (totals := response.json()):
+    if not totals:
         print("no usage records")
         return
 
@@ -375,11 +376,12 @@ def cmd_status_usage(args):
         "peak VRAM", "mean W", "peak W",
     ]]
     for item in totals:
+        duration = item.duration_ms or Percentiles(p50=0, p90=0, p99=0)
         lines.append([
-            item["model_name"], item["model_type"], item["application_id"] or "-", str(item["requests"]),
-            str(item["input_tokens"]), str(item["output_tokens"]),
-            *(str(item["duration_ms"][p]) for p in ("p50", "p90", "p99")),
-            _gb(item["vram_bytes_peak"]), f"{item['power_watts_mean']:.0f}", f"{item['power_watts_peak']:.0f}",
+            item.model_name, item.model_type, item.application_id or "-", str(item.requests),
+            str(item.input_tokens), str(item.output_tokens),
+            *(str(value) for value in (duration.p50, duration.p90, duration.p99)),
+            _gb(item.vram_bytes_peak or 0), f"{item.power_watts_mean or 0:.0f}", f"{item.power_watts_peak or 0:.0f}",
         ])
     _print_table(lines)
 
@@ -642,28 +644,28 @@ def cmd_evals_status(args):
         lines = [["run", "dataset", "models", "state", "rows", "failed"]]
 
         for run in runs:
-            state = run["state"]
-            if run["stage"]:
-                state += f" ({run['stage']}"
-                state += f", {_since(run['stage_at'])})" if state.startswith(results.RUNNING) else ")"
+            state = run.state
+            if run.stage:
+                state += f" ({run.stage}"
+                state += f", {_since(run.stage_at)})" if state.startswith(results.RUNNING) else ")"
 
             lines.append([
-                run["key"][:12],
-                run["dataset"] or "?",
-                " ".join(f"{alias}={model}" for alias, model in run["models"].items()) or "-",
+                run.key[:12],
+                run.dataset or "?",
+                " ".join(f"{alias}={model}" for alias, model in run.models.items()) or "-",
                 state,
-                f"{run['rows']}/{run['total'] or '?'}",
-                str(run["failed"]),
+                f"{run.rows}/{run.total or '?'}",
+                str(run.failed),
             ])
 
         _print_table(lines)
 
     for run in runs:
-        problems = [run["problem"]] if run["problem"] else []
-        problems += [f"{error['rows']} row(s): {error['message']}" for error in run["errors"]]
+        problems = [run.problem] if run.problem else []
+        problems += [f"{error.rows} row(s): {error.message}" for error in run.errors]
 
         if problems:
-            print(f"\n{run['key'][:12]}")
+            print(f"\n{run.key[:12]}")
             print("\n".join(f"  {line}" for problem in problems for line in problem.splitlines()))
 
     print()
@@ -676,12 +678,12 @@ def cmd_evals_status(args):
     sys.exit(0)
 
 
-def _evals_suggestions(name: str, runs: list[dict]) -> dict[str, str]:
+def _evals_suggestions(name: str, runs: list[results.EvaluationStatus]) -> dict[str, str]:
     """Return {command: reason} for the state of the runs."""
-    states = {run["state"] for run in runs}
+    states = {run.state for run in runs}
     suggestions = {}
 
-    if any(run["failed"] for run in runs):
+    if any(run.failed for run in runs):
         suggestions[f"marigold application logs {name}"] = "application errors for failed rows"
 
     if not runs:
@@ -703,10 +705,11 @@ def _print_table(lines: list[list[str]]) -> None:
         print("  " + "  ".join(value.ljust(width) for value, width in zip(line, widths)).rstrip())
 
 
-def _print_platform(base: str, runs: list[dict]) -> dict[str, str]:
+def _print_platform(base: str, runs: list[results.EvaluationStatus]) -> dict[str, str]:
     """Print worker and model state. Return {command: reason} for faults."""
     try:
-        workers, models = _api_get(base, "/status/workers"), _api_get(base, "/models")
+        workers = _api_get(base, "/status/workers", list[WorkerReport])
+        models = _api_get(base, "/models", list[ModelSummary])
     except httpx.HTTPError as e:
         print(f"platform: no response from {base} ({e})")
         return {"marigold status platform": "container state"}
@@ -719,22 +722,21 @@ def _print_platform(base: str, runs: list[dict]) -> dict[str, str]:
         suggestions["marigold platform logs worker"] = "worker errors"
 
     for worker in workers:
-        model = worker["model"]
-        held = f"{model['name']} ({model['type']})" if model else "no model loaded"
-        print(f"worker {worker['worker_id']}: {held}, last report {_since(worker['seen_at'])} ago")
+        held = f"{worker.model.name} ({worker.model.type.value})" if worker.model else "no model loaded"
+        print(f"worker {worker.worker_id}: {held}, last report {_since(worker.seen_at)} ago")
 
     # No worker has loaded a model the run requires.
-    needed = {model for run in runs if run["state"] == results.RUNNING for model in run["models"].values()}
-    loaded = {worker["model"]["name"] for worker in workers if worker["model"]}
+    needed = {model for run in runs if run.state == results.RUNNING for model in run.models.values()}
+    loaded = {worker.model.name for worker in workers if worker.model}
 
     if needed and loaded and not needed & loaded:
         print(f"running evaluation is waiting for: {', '.join(sorted(needed))}")
         suggestions["marigold platform logs worker"] = "model loads and queue activity"
 
     for model in models:
-        if model["failed_reason"]:
-            print(f"model {model['name']} ({model['type']}): load failed: {model['failed_reason']}")
-            suggestions[f"marigold models inspect {model['name']}"] = "settings, last load and events"
+        if model.failed_reason:
+            print(f"model {model.name} ({model.type.value}): load failed: {model.failed_reason}")
+            suggestions[f"marigold models inspect {model.name}"] = "settings, last load and events"
             suggestions["marigold platform logs worker"] = "model load errors"
 
     return suggestions
@@ -750,8 +752,7 @@ def cmd_evals_export(args):
         raise LookupError(f"'{name}' has not been evaluated: marigold application evaluate {name}")
 
     if args.json:
-        json.dump(results.as_document(name, runs), sys.stdout, indent=2, ensure_ascii=False)
-        print()
+        print(results.as_document(name, runs).model_dump_json(by_alias=True, indent=2))
     else:
         results.write_csv(runs, sys.stdout)
 
@@ -1060,10 +1061,24 @@ def cmd_cache_stub(args):
 # models
 # ---------------------------------------------------------------------------
 
-def _api_get(base: str, path: str):
-    response = httpx.get(f"{base}{path}", timeout=10)
-    response.raise_for_status()
-    return response.json()
+def _api_get(base: str, path: str, kind: type[T], **query) -> T:
+    """Return an API response as kind.
+
+    Raises httpx.HTTPError when the request fails, and ValueError when the
+    response is not of that type.
+    """
+    response = httpx.get(f"{base}{path}", params=query, timeout=60)
+
+    if response.is_error:
+        raise httpx.HTTPStatusError(
+            f"{base}{path} returned HTTP {response.status_code}: {response.text[:500]}",
+            request=response.request, response=response,
+        )
+
+    try:
+        return TypeAdapter(kind).validate_json(response.content)
+    except ValidationError as e:
+        raise ValueError(f"{base}{path}: unexpected response. The CLI and API versions may differ\n{e}") from None
 
 
 def _model_applications(source_file: str) -> str:
@@ -1086,25 +1101,25 @@ def _gb(value: int) -> str:
     return f"{value / 1e9:.2f} GB"
 
 
-def _print_model(model: dict) -> None:
+def _print_model(model: ModelDetail) -> None:
     """Print a model's status, settings, last load, usage and recent events."""
-    print(f"{model['name']} ({model['type']})")
-    print(f"  application : {_model_applications(model['source_file'])}")
-    print(f"  status      : {'failed' if model['failed_reason'] else 'ok'}")
-    if model["failed_reason"]:
-        print(f"  reason      : {model['failed_reason']}")
+    print(f"{model.name} ({model.type.value})")
+    print(f"  application : {_model_applications(model.source_file)}")
+    print(f"  status      : {'failed' if model.failed_reason else 'ok'}")
+    if model.failed_reason:
+        print(f"  reason      : {model.failed_reason}")
 
     print("\nsettings")
-    for name, setting in sorted(model["settings"].items()):
-        print(f"  {name:<28} {json.dumps(setting['value']):<12} [{setting['source']}]")
+    for name, setting in sorted(model.settings.items()):
+        print(f"  {name:<28} {json.dumps(setting.value):<12} [{setting.source}]")
 
-    events = model["events"]
-    load = model["last_load"]
+    events = model.events
+    load = model.last_load
 
     print("\nlast load")
     if load:
-        payload = load["payload"]
-        print(f"  {load['timestamp']}  {load['event_type']}  on {payload.get('worker_id', '-')}")
+        payload = load.payload
+        print(f"  {load.timestamp}  {load.event_type}  on {payload.get('worker_id', '-')}")
         if "footprint_bytes" in payload:
             print(f"  footprint : {_gb(payload['footprint_bytes'])}  dtype: {payload.get('dtype') or '-'}")
         if "placement" in payload:
@@ -1114,26 +1129,25 @@ def _print_model(model: dict) -> None:
     else:
         print("  none recorded")
 
-    usage = model["usage"]
+    usage = model.usage
 
     print("\nusage")
-    if usage["requests"]:
-        duration = usage["duration_ms"]
-        print(f"  requests  : {usage['requests']}")
-        print(f"  tokens    : {usage['input_tokens']} in, {usage['output_tokens']} out")
-        print(f"  duration  : p50 {duration['p50'] / 1000:.2f}s  p90 {duration['p90'] / 1000:.2f}s  p99 {duration['p99'] / 1000:.2f}s")
-        print(f"  load time : {usage['load_time_ms_mean'] / 1000:.1f}s mean")
-        print(f"  peak VRAM : {_gb(usage['vram_bytes_peak'])}")
-        print(f"  power     : {usage['power_watts_mean']:.0f} W mean, {usage['power_watts_peak']:.0f} W peak")
+    if usage.requests and (duration := usage.duration_ms):
+        print(f"  requests  : {usage.requests}")
+        print(f"  tokens    : {usage.input_tokens} in, {usage.output_tokens} out")
+        print(f"  duration  : p50 {duration.p50 / 1000:.2f}s  p90 {duration.p90 / 1000:.2f}s  p99 {duration.p99 / 1000:.2f}s")
+        print(f"  load time : {(usage.load_time_ms_mean or 0) / 1000:.1f}s mean")
+        print(f"  peak VRAM : {_gb(usage.vram_bytes_peak or 0)}")
+        print(f"  power     : {usage.power_watts_mean or 0:.0f} W mean, {usage.power_watts_peak or 0:.0f} W peak")
     else:
         print("  none recorded")
 
     print("\nrecent events")
     for event in reversed(events):
-        detail = event["message_id"] or ""
-        if "error" in event["payload"]:
-            detail = f"{detail} {event['payload']['error']}".strip()
-        print(f"  {event['timestamp']}  {event['event_type']:<20} {detail}")
+        detail = event.message_id or ""
+        if "error" in event.payload:
+            detail = f"{detail} {event.payload['error']}".strip()
+        print(f"  {event.timestamp}  {event.event_type:<20} {detail}")
     if not events:
         print("  (none)")
 
@@ -1145,17 +1159,17 @@ def cmd_models_inspect(args):
     usage summary and recent events.
     """
     base = load_host_config().api_url()
-    catalogue = _api_get(base, "/models")
+    catalogue = _api_get(base, "/models", list[ModelSummary])
 
     if args.name is None:
         print(f"  {'model':<50} {'type':<16} {'status':<8} application")
-        for model in sorted(catalogue, key=lambda m: (m["name"], m["type"])):
-            status = "failed" if model["failed_reason"] else "ok"
-            print(f"  {model['name']:<50} {model['type']:<16} {status:<8} {_model_applications(model['source_file'])}")
+        for model in sorted(catalogue, key=lambda m: (m.name, m.type.value)):
+            status = "failed" if model.failed_reason else "ok"
+            print(f"  {model.name:<50} {model.type.value:<16} {status:<8} {_model_applications(model.source_file)}")
         print(f"\n{len(catalogue)} model(s) at {base}")
         sys.exit(0)
 
-    matches = [m for m in catalogue if m["name"] == args.name]
+    matches = [m for m in catalogue if m.name == args.name]
 
     if not matches:
         raise LookupError(f"no model named '{args.name}' in the catalogue at {base}")
@@ -1163,7 +1177,7 @@ def cmd_models_inspect(args):
     for position, match in enumerate(matches):
         if position:
             print()
-        _print_model(_api_get(base, f"/models/{match['type']}/{match['name']}"))
+        _print_model(_api_get(base, f"/models/{match.type.value}/{match.name}", ModelDetail))
 
     sys.exit(0)
 

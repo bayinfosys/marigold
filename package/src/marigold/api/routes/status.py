@@ -5,14 +5,17 @@ import os
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Request, Security
+from fastapi import APIRouter, Query, Request, Response, Security
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from marigold.api.auth import apikey_auth
 from marigold.core import usage
 from marigold.core.database import get_database_connection
-from marigold.core.worker_status import IDENTITY, hardware, running_workers
+from marigold.core.responses import (
+    LoadedModel, PlatformStatus, ServiceStatus, UsageDocument, UsageTotals, WorkerReport,
+)
+from marigold.core.worker_status import distinct_hardware, hardware_of, running_workers
 
 router = APIRouter()
 
@@ -21,8 +24,8 @@ def _usage_table() -> str:
     return os.getenv("MARIGOLD_USAGE_TABLE", "usage")
 
 
-@router.get("/status")
-async def status(request: Request):
+@router.get("/status", responses={503: {"model": ServiceStatus}})
+async def status(request: Request, response: Response) -> ServiceStatus:
     """Return version, start time and database state. 503 if the database is unreachable."""
     state = request.app.state
 
@@ -32,17 +35,18 @@ async def status(request: Request):
         database = True
     except Exception:
         database = False
+        response.status_code = 503
 
-    return JSONResponse(status_code=200 if database else 503, content={
-        "status": "ok" if database else "error",
-        "version": request.app.version,
-        "started_at": state.started_at,
-        "database": database,
-    })
+    return ServiceStatus(
+        status="ok" if database else "error",
+        version=request.app.version,
+        started_at=state.started_at,
+        database=database,
+    )
 
 
 @router.get("/status/platform")
-async def platform(request: Request, user=Security(apikey_auth)):
+async def platform(request: Request, user=Security(apikey_auth)) -> PlatformStatus:
     """Return the configuration that determines results.
 
     Version, host model settings, and hardware and libraries of the running
@@ -51,28 +55,28 @@ async def platform(request: Request, user=Security(apikey_auth)):
     state = request.app.state
     running = running_workers(state.table_backend, state.workers_table)
 
-    return JSONResponse(content={
-        "version": request.app.version,
-        "models": state.host_settings.model_dump(mode="json", exclude_defaults=True),
-        "workers": hardware([environment for _, environment in running]),
-    })
+    return PlatformStatus(
+        version=request.app.version,
+        models=state.host_settings.model_dump(mode="json", exclude_defaults=True),
+        workers=distinct_hardware([environment for _, environment in running]),
+    )
 
 
 @router.get("/status/workers")
-async def workers(request: Request, user=Security(apikey_auth)):
+async def workers(request: Request, user=Security(apikey_auth)) -> list[WorkerReport]:
     """Return the running workers and the model each has loaded."""
     state = request.app.state
 
-    return JSONResponse(content=[
-        {
-            "worker_id": report.worker_id,
-            "started_at": report.started_at,
-            "seen_at": report.seen_at,
-            "model": report.model,
-            "environment": environment and environment.model_dump(mode="json", exclude=IDENTITY),
-        }
+    return [
+        WorkerReport(
+            worker_id=report.worker_id,
+            started_at=report.started_at,
+            seen_at=report.seen_at,
+            model=LoadedModel.model_validate(report.model) if report.model else None,
+            environment=hardware_of(environment) if environment else None,
+        )
         for report, environment in running_workers(state.table_backend, state.workers_table)
-    ])
+    ]
 
 
 Model = Annotated[str | None, Query(description="Model name.")]
@@ -85,19 +89,23 @@ Until = Annotated[datetime | None, Query(description="End of the period, exclusi
 def usage_status(
     model: Model = None, application: Application = None, since: Since = None, until: Until = None,
     user=Security(apikey_auth),
-):
+) -> list[UsageTotals]:
     """Return usage totals for each model and application."""
     conn = get_database_connection()
 
     try:
-        return JSONResponse(content=usage.usage_totals(
+        return usage.usage_totals(
             conn, _usage_table(), model=model, application=application, since=since, until=until,
-        ))
+        )
     finally:
         conn.close()
 
 
-@router.get("/status/usage/export")
+@router.get(
+    "/status/usage/export",
+    response_class=StreamingResponse,
+    responses={200: {"model": UsageDocument, "content": {"text/csv": {}}}},
+)
 async def usage_export(
     model: Model = None, application: Application = None, since: Since = None, until: Until = None,
     format: Literal["csv", "json"] = "csv", user=Security(apikey_auth),

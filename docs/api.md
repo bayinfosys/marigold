@@ -46,9 +46,14 @@ Errors at submission:
 
 | Code | Meaning |
 |---|---|
-| 400 | the model is not in the catalogue |
+| 400 | the model is not in the catalogue, or `model` does not match the path |
+| 404 | the model type accepts no requests |
 | 409 | the model failed to load. `message` contains the reason |
+| 422 | the body does not match the request schema of the model type |
 | 503 | the platform's tables do not exist |
+
+Error responses contain `status` (`error`) and `message`. 422 responses
+contain `detail`, with the location of each invalid field.
 
 Example client: `control-plane-test` in the [examples](examples.md)
 registry.
@@ -83,18 +88,21 @@ Additional fields of `GET /models/{model_type}/{model_name}`:
 | `events` | latest 50 [lifecycle events](architecture.md#lifecycle-events), newest first |
 | `usage` | summary of all recorded requests |
 
-Fields of `usage`:
+Fields of `usage`. Without requests, counts are 0 and other fields null:
 
 | Field | Description |
 |---|---|
-| `requests` | number of requests. The only field when there are none |
+| `requests` | number of requests |
+| `first_at`, `last_at` | time of the first and last request, UTC |
 | `input_tokens`, `output_tokens` | totals |
 | `duration_ms` | percentiles of request duration: `p50`, `p90`, `p99` |
+| `inference_ms` | sum of inference time |
 | `load_time_ms_mean` | mean load time |
 | `vram_bytes_peak` | highest VRAM use of any request |
 | `power_watts_mean`, `power_watts_peak` | mean and highest GPU power |
 
-The summary reads the whole usage table.
+`GET /status/usage` returns the same fields for each `model_type`,
+`model_name` and `application_id`.
 
 Example, with a subset of the fields:
 

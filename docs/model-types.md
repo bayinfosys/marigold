@@ -44,7 +44,8 @@ and the handlers in
 
 1. Declare the type: a value in `ModelType`, and an entry in
    `MODEL_TYPES` with its description, request and response models and
-   binary output fields. This registers the API route.
+   binary output fields. `POST /models/{type}/{name}` validates requests
+   with the declared request model.
 2. Add a handler class in `package/src/marigold/models/` with the
    `@model_spec` decorator, which names the type and its loader. Import
    the module in `models/load_all()`.

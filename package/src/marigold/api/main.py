@@ -26,6 +26,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 from marigold.core.database import get_database_connection
+from marigold.core.responses import ApiError
 
 from marigold.api.mcp_server import McpEndpoint, create_mcp
 from marigold.api.routes import router
@@ -117,7 +118,12 @@ app.include_router(router)
 app.add_route("/mcp", McpEndpoint(), include_in_schema=False)
 
 
+@app.exception_handler(ApiError)
+async def api_error(request, exc: ApiError):
+    return JSONResponse(status_code=exc.status_code, content=exc.content)
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception(request, exc):
     logger.exception("unhandled exception: %s", exc)
-    return JSONResponse(status_code=500, content={"status": "error", "message": "internal error"})
+    return JSONResponse(status_code=500, content=ApiError(500, "internal error").content)

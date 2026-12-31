@@ -27,7 +27,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import Literal
+from typing import Any, Literal, TypeVar
 
 from fastapi import HTTPException, Request, APIRouter
 from fastapi.responses import StreamingResponse
@@ -36,6 +36,12 @@ from pydantic import BaseModel, ValidationError
 from marigold.core.enums import ModelType, StatusCode
 from marigold.core.models import InstructToolCall, gen_tool_call_id
 from marigold.core.receiver_logic import handle_status, handle_submission
+from marigold.core.responses import ApiError
+from marigold.core.results_cache import ResultsCache
+from marigold.core.schemas import EmbeddingResponse as EmbeddingResult
+from marigold.core.schemas import InstructResponse, ModelResponse, PollResponse, SubmissionResponse
+
+Result = TypeVar("Result", bound=ModelResponse)
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +200,7 @@ def _to_instruct_message(m: ChatMessage) -> dict:
 
     Malformed tool calls return 400.
     """
-    d = {"role": m.role, "content": m.content}
+    d: dict[str, Any] = {"role": m.role, "content": m.content}
 
     if m.tool_calls:
         try:
@@ -214,15 +220,14 @@ def _to_instruct_message(m: ChatMessage) -> dict:
     return d
 
 
-def _from_instruct_tool_calls(raw_tool_calls: list[dict], message_id: str) -> list[ToolCall]:
+def _from_instruct_tool_calls(tool_calls: list[InstructToolCall], message_id: str) -> list[ToolCall]:
     """Convert InstructMessage tool calls to OpenAI ToolCalls.
 
     Arguments become JSON strings. Missing IDs are generated.
     """
     calls = []
 
-    for i, raw in enumerate(raw_tool_calls):
-        tc = InstructToolCall.model_validate(raw)
+    for i, tc in enumerate(tool_calls):
         calls.append(
             ToolCall(
                 id=tc.id or gen_tool_call_id(message_id, i),
@@ -241,44 +246,55 @@ def _from_instruct_tool_calls(raw_tool_calls: list[dict], message_id: str) -> li
 # ---------------------------------------------------------------------------
 
 
-async def _poll(user_id: str, message_id: str, results_cache) -> tuple[int, dict]:
-    """Poll a job until it ends or times out. Return (200, envelope), (404, {}) or (504, {})."""
+def _submit(request: Request, user_id: str, model_type: ModelType, body: dict) -> SubmissionResponse:
+    """Queue a job. Errors are raised as HTTPException, in the OpenAI format."""
+    state = request.app.state
+
+    try:
+        return handle_submission(
+            user_id=user_id,
+            body=body,
+            model_type=model_type,
+            catalogue_backend=state.table_backend,
+            catalogue_table=state.model_catalogue_table,
+            queue_backend=state.queue_backend,
+            notification_backend=state.notification_backend,
+            results_cache=state.results_cache,
+            topic=state.topic,
+        )
+    except ApiError as e:
+        raise HTTPException(status_code=e.status_code, detail={"error": e.content}) from None
+
+
+async def _poll(user_id: str, message_id: str, results_cache: ResultsCache) -> PollResponse:
+    """Return a job when it ends. Raises HTTPException: 404 for an unknown job, 504 on timeout."""
     deadline = time.monotonic() + _MAX_WAIT
 
     while time.monotonic() < deadline:
         await asyncio.sleep(_POLL_INTERVAL)
-        code, resp = handle_status(
-            user_id=user_id,
-            message_id=message_id,
-            results_cache=results_cache,
-        )
-        if code == 200:
-            return 200, resp
-        if code == 404:
-            return 404, {}
+        try:
+            job = handle_status(user_id, message_id, results_cache)
+        except ApiError as e:
+            raise HTTPException(
+                status_code=e.status_code,
+                detail={"error": {"message": str(e), "type": "server_error"}},
+            ) from None
+        if job.ended:
+            return job
 
     logger.warning("[%s] no result after %ss, returning 504", message_id, _MAX_WAIT)
-    return 504, {}
+    raise HTTPException(
+        status_code=504,
+        detail={"error": {"message": "inference timed out", "type": "server_error"}},
+    )
 
 
-def _result_or_raise(status_code: int, poll: dict) -> dict:
+def _result_or_raise(job: PollResponse, response_model: type[Result]) -> Result:
     """Return the job's result, or raise the corresponding HTTP error."""
-    if status_code == 504:
-        raise HTTPException(
-            status_code=504,
-            detail={"error": {"message": "inference timed out", "type": "server_error"}},
-        )
+    if job.status == "error":
+        message = (job.result or {}).get("error", "inference failed")
 
-    if status_code != 200:
-        raise HTTPException(
-            status_code=status_code,
-            detail={"error": {"message": "job not found", "type": "server_error"}},
-        )
-
-    if poll.get("status") == "error":
-        message = (poll.get("result") or {}).get("error", "inference failed")
-
-        if poll.get("code") == StatusCode.OUTPUT_INVALID:
+        if job.code == StatusCode.OUTPUT_INVALID:
             raise HTTPException(
                 status_code=422,
                 detail={"error": {"message": message, "type": "output_invalid"}},
@@ -289,7 +305,7 @@ def _result_or_raise(status_code: int, poll: dict) -> dict:
             detail={"error": {"message": message, "type": "server_error"}},
         )
 
-    return poll.get("result") or {}
+    return response_model.model_validate(job.result)
 
 
 # ---------------------------------------------------------------------------
@@ -348,18 +364,13 @@ async def list_models(request: Request) -> ModelsResponse:
     )
 
 
-@router.post("/v1/chat/completions")
+@router.post("/v1/chat/completions", responses={200: {"model": ChatCompletionResponse}})
 async def chat_completions(
     body: ChatCompletionRequest,
     request: Request,
 ):
     """Create a chat completion."""
     _check_tool_choice(body.tool_choice)
-
-    table_backend = request.app.state.table_backend
-    queue_backend = request.app.state.queue_backend
-    results_cache = request.app.state.results_cache
-    table = request.app.state.model_catalogue_table
 
     user_id = "openai-local"
 
@@ -388,35 +399,17 @@ async def chat_completions(
     if application_id:
         submission_body["application_id"] = application_id
 
-    code, resp = handle_submission(
-        user_id=user_id,
-        body=submission_body,
-        model_type=ModelType.INSTRUCT,
-        catalogue_backend=table_backend,
-        catalogue_table=table,
-        queue_backend=queue_backend,
-        notification_backend=request.app.state.notification_backend,
-        results_cache=results_cache,
-        topic=request.app.state.topic,
-    )
+    message_id = _submit(request, user_id, ModelType.INSTRUCT, submission_body).message_id
+    job = await _poll(user_id, message_id, request.app.state.results_cache)
+    result = _result_or_raise(job, InstructResponse)
 
-    if code != 200 or "message_id" not in resp:
-        raise HTTPException(status_code=code, detail={"error": resp})
+    message = result.choices[0] if result.choices else None
+    content = message.content if message and isinstance(message.content, str) else None
+    tool_calls = _from_instruct_tool_calls(message.tool_calls, message_id) if message and message.tool_calls else None
 
-    message_id = resp["message_id"]
-    status_code, poll = await _poll(user_id, message_id, results_cache)
-    result = _result_or_raise(status_code, poll)
-
-    choices = result.get("choices", [])
-    choice0 = choices[0] if choices else {}
-    content = choice0.get("content")
-    raw_tool_calls = choice0.get("tool_calls") or []
-    tool_calls = _from_instruct_tool_calls(raw_tool_calls, message_id) if raw_tool_calls else None
-
-    usage = result.get("usage", {})
-    input_tokens = usage.get("input_tokens", 0)
-    output_tokens = usage.get("output_tokens", 0)
-    finish_reason = "tool_calls" if tool_calls else result.get("finish_reason", "stop")
+    input_tokens = result.usage.input_tokens
+    output_tokens = result.usage.output_tokens
+    finish_reason = "tool_calls" if tool_calls else result.finish_reason
     completion_id = "chatcmpl-" + message_id[:8]
     created = int(time.time())
 
@@ -458,11 +451,6 @@ async def create_embeddings(body: EmbeddingRequest, request: Request) -> Embeddi
         type(body.input).__name__,
     )
 
-    table_backend = request.app.state.table_backend
-    queue_backend = request.app.state.queue_backend
-    results_cache = request.app.state.results_cache
-    table = request.app.state.model_catalogue_table
-
     user_id = "openai-local"
     application_id = request.headers.get(APPLICATION_HEADER)
 
@@ -475,26 +463,12 @@ async def create_embeddings(body: EmbeddingRequest, request: Request) -> Embeddi
         if application_id:
             submission_body["application_id"] = application_id
 
-        code, resp = handle_submission(
-            user_id=user_id,
-            body=submission_body,
-            model_type=ModelType.TEXT_EMBEDDING,
-            catalogue_backend=table_backend,
-            catalogue_table=table,
-            queue_backend=queue_backend,
-            notification_backend=request.app.state.notification_backend,
-            results_cache=results_cache,
-            topic=request.app.state.topic,
-        )
+        submission = _submit(request, user_id, ModelType.TEXT_EMBEDDING, submission_body)
+        job = await _poll(user_id, submission.message_id, request.app.state.results_cache)
+        result = _result_or_raise(job, EmbeddingResult)
 
-        if code != 200 or "message_id" not in resp:
-            raise HTTPException(status_code=code, detail={"error": resp})
-
-        status_code, poll = await _poll(user_id, resp["message_id"], results_cache)
-        result = _result_or_raise(status_code, poll)
-
-        total_tokens += result.get("usage", {}).get("input_tokens", 0)
-        embedding_data.append(EmbeddingData(index=i, embedding=result.get("embedding", [])))
+        total_tokens += result.usage.input_tokens
+        embedding_data.append(EmbeddingData(index=i, embedding=result.embedding))
 
     return EmbeddingResponse(
         model=body.model,

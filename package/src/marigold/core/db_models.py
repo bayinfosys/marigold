@@ -14,6 +14,7 @@ from .instances import Endpoint
 from .schedule_models import LifecycleEvent
 from .enums import ModelType, ModelProvider, StatusCode
 from .model_settings import ModelSettings
+from .responses import Hardware
 
 
 _DEFAULT_TTL_OFFSET = 86400 * 30  # 30 days
@@ -42,7 +43,7 @@ class ResultsItem(DBItem, BaseModel):
         return int(time.time()) + offset
 
 
-class WorkerEnvironment(DBItem, BaseModel):
+class WorkerEnvironment(DBItem, Hardware):
     """Hardware and software of a worker.
 
     Written at worker startup. Append-only, without expiry, so that usage
@@ -56,22 +57,6 @@ class WorkerEnvironment(DBItem, BaseModel):
     worker_id:  str = Field(..., description="stable node name: MARIGOLD_WORKER_ID, or hostname")
     hostname:   str = Field(..., description="what the process reports; a container id unless compose sets it")
     started_at: str = Field(..., description="ISO-8601 UTC, sortable")
-
-    marigold_version:     str = ""
-    torch_version:        str = ""
-    diffusers_version:    str = ""
-    transformers_version: str = ""
-
-    cuda_available:      bool = False
-    cuda_version:        str = ""
-    driver_version:      str = ""
-    device_count:        int = 0
-    device_names:        list[str] = Field(default_factory=list)
-    device_memory_bytes: list[int] = Field(default_factory=list)
-
-    cpu:          str = ""
-    cpu_count:    int = 0
-    memory_bytes: int = 0
 
 
 class WorkerStatus(DBItem, BaseModel):

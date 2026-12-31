@@ -7,13 +7,13 @@ address; see inference.py.
 
 
 from fastapi import Request, Security, APIRouter
-from fastapi.responses import JSONResponse
 from marigold.api.auth import apikey_auth
 
-from marigold.core.db_models import WorkerEvent
+from marigold.core.db_models import ModelCatalogueItem, WorkerEvent
 from marigold.core.enums import ModelType
 from marigold.core.model_types import MODEL_TYPES
 from marigold.core.model_settings import resolve_settings
+from marigold.core.responses import ApiError, ModelDetail, ModelEvent, ModelSummary, ResolvedSetting
 from marigold.core.schedule_models import EventType
 from marigold.core.usage import model_usage_summary
 from marigold.core.catalogue import get_all_models, get_model, get_models_by_type
@@ -24,11 +24,8 @@ router = APIRouter()
 # Events returned with a model's detail, newest first.
 RECENT_EVENTS = 50
 
-# Event fields included in model details.
-EVENT_FIELDS = {"timestamp", "event_type", "message_id", "payload"}
 
-
-def last_load(conn, table: str, model_hash: str) -> dict | None:
+def last_load(conn, table: str, model_hash: str) -> ModelEvent | None:
     """Return the latest MODEL_LOADED or MODEL_LOAD_FAILED event, or None.
 
     Filters on row data: the sort key begins with the timestamp.
@@ -44,67 +41,60 @@ def last_load(conn, table: str, model_hash: str) -> dict | None:
         )
         row = cursor.fetchone()
 
-    if row is None:
-        return None
+    return row and as_event(WorkerEvent.model_validate(row[0]))
 
-    return WorkerEvent.model_validate(row[0]).model_dump(mode="json", include=EVENT_FIELDS)
+
+def as_event(event: WorkerEvent) -> ModelEvent:
+    return ModelEvent.model_validate(event.model_dump(mode="json", include=set(ModelEvent.model_fields)))
+
+
+def as_summary(item: ModelCatalogueItem) -> ModelSummary:
+    return ModelSummary.model_validate(item.model_dump(mode="json"))
 
 
 @router.get("/models")
-async def model_list(request: Request, user=Security(apikey_auth)):
-    table = request.app.state.model_catalogue_table
-    backend = request.app.state.table_backend
-    items = get_all_models(backend, table)
-
-    return JSONResponse(status_code=200, content=[i.model_dump(mode="json") for i in items])
+async def model_list(request: Request, user=Security(apikey_auth)) -> list[ModelSummary]:
+    """List all models in the catalogue."""
+    state = request.app.state
+    return [as_summary(item) for item in get_all_models(state.table_backend, state.model_catalogue_table)]
 
 
 @router.get("/models/{model_type}")
 async def model_type_list(
     request: Request, model_type: ModelType, user=Security(apikey_auth)
-):
-    table = request.app.state.model_catalogue_table
-    backend = request.app.state.table_backend
-    items = get_models_by_type(backend, table, model_type)
-
-    return JSONResponse(status_code=200, content=[i.model_dump(mode="json") for i in items])
+) -> list[ModelSummary]:
+    """List the models of one type."""
+    state = request.app.state
+    items = get_models_by_type(state.table_backend, state.model_catalogue_table, model_type)
+    return [as_summary(item) for item in items]
 
 
 @router.get("/models/{model_type}/{model_name:path}")
 async def model_detail(
     request: Request, model_type: ModelType, model_name: str, user=Security(apikey_auth)
-):
-    table = request.app.state.model_catalogue_table
-    backend = request.app.state.table_backend
-
-    item = get_model(backend, table, model_type, model_name)
+) -> ModelDetail:
+    """Return a model with its request schema, settings, events and usage."""
+    state = request.app.state
+    item = get_model(state.table_backend, state.model_catalogue_table, model_type, model_name)
 
     if item is None:
-        return JSONResponse(
-            status_code=404,
-            content={"status": "error", "message": f"no such model: {model_type}/{model_name}"},
-        )
+        raise ApiError(404, f"no such model: {model_type}/{model_name}")
 
-    events = request.app.state.table_backend.query(
-        request.app.state.events_table,
+    events = state.table_backend.query(
+        state.events_table,
         WorkerEvent,
         model_hash=item.hash,
         limit=RECENT_EVENTS,
         reverse=True,
     )
-
-    content = item.model_dump(mode="json")
+    settings = resolve_settings(item.type, item.name, item.settings, state.host_settings)
     spec = MODEL_TYPES.get(item.type)
-    content["request"] = spec.request_model.model_json_schema() if spec and spec.served else None
-    content["settings"] = resolve_settings(
-        item.type, item.name, item.settings, request.app.state.host_settings
-    )
-    content["last_load"] = last_load(
-        request.app.state.connection, request.app.state.events_table, item.hash
-    )
-    content["events"] = [event.model_dump(mode="json", include=EVENT_FIELDS) for event in events]
-    content["usage"] = model_usage_summary(
-        request.app.state.connection, request.app.state.usage_table, item.type, item.name
-    )
 
-    return JSONResponse(status_code=200, content=content)
+    return ModelDetail(
+        **item.model_dump(exclude={"settings"}, include=set(ModelDetail.model_fields)),
+        settings={name: ResolvedSetting.model_validate(setting) for name, setting in settings.items()},
+        request=spec.request_model.model_json_schema() if spec and spec.served else None,
+        last_load=last_load(state.connection, state.events_table, item.hash),
+        events=[as_event(event) for event in events],
+        usage=model_usage_summary(state.connection, state.usage_table, item.type.value, item.name),
+    )

@@ -19,24 +19,105 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TextIO
+from typing import Any, Final, Literal, TextIO
+
+from pydantic import BaseModel, Field, model_serializer
 
 # Run states. An unfinished run that is not locked was interrupted.
 # FAILED: every row was attempted and at least one returned an error.
-FINISHED, FAILED, RUNNING, STOPPED, WAITING = "finished", "failed", "running", "stopped", "not started"
+State = Literal["finished", "failed", "running", "stopped", "not started"]
+FINISHED: Final = "finished"
+FAILED: Final = "failed"
+RUNNING: Final = "running"
+STOPPED: Final = "stopped"
+WAITING: Final = "not started"
 
 
 # Distinct error messages reported for a run.
 MAX_ERRORS = 5
 
 # Version of the export document.
-SCHEMA = "marigold-evals/1"
+SCHEMA: Final = "marigold-evals/1"
+
+
+class RowError(BaseModel):
+    message: str
+    rows: int
+
+
+class EvaluationStatus(BaseModel):
+    """Progress and failures of one run."""
+
+    key: str
+    state: State
+    stage: str | None = Field(description="current step of a running or stopped run")
+    stage_at: str | None
+    started_at: str | None
+    finished_at: str | None
+    dataset: str | None
+    limit: int | None
+    models: dict[str, str] = Field(description="model name by alias")
+    rows: int
+    total: int | None
+    failed: int = Field(description="rows that returned an error")
+    errors: list[RowError] = Field(description="most frequent error messages")
+    problem: str | None = Field(description="error that ended the run")
+
+
+class EvaluatedModel(BaseModel):
+    type: str | None
+    name: str
+
+
+class EvaluationRow(BaseModel):
+    """One row. Every field is present."""
+
+    id: str
+    input: Any
+    expected: Any
+    output: Any
+    scores: dict[str, float]
+    seconds: float | None
+    usage: Any
+    error: str | None
+
+
+class EvaluationRun(BaseModel):
+    """One run. Null fields are omitted from the JSON, except in rows."""
+
+    key: str
+    state: State
+    started_at: str | None = None
+    finished_at: str | None = None
+    application_digest: str | None = None
+    dataset: dict[str, Any]
+    models: dict[str, EvaluatedModel]
+    request: dict[str, Any] | None = None
+    host: dict[str, Any] | None = None
+    problem: str | None = None
+    summary: dict[str, Any] | None = None
+    rows: list[EvaluationRow]
+
+    @model_serializer(mode="wrap")
+    def _omit_null(self, serialize):        # no return type: it would replace the published schema
+        content = serialize(self)
+        rows = content.pop("rows")
+        return {**present(content), "rows": rows}
+
+
+class EvaluationDocument(BaseModel):
+    """The JSON export."""
+
+    schema_: Literal["marigold-evals/1"] = Field(SCHEMA, serialization_alias="schema")
+    exported_at: str
+    application: str
+    runs: list[EvaluationRun]
 
 
 @dataclass
 class Run:
     key: str
-    state: str
+    state: State
     case: dict = field(default_factory=dict)
     rows: list[dict] = field(default_factory=list)
 
@@ -91,7 +172,7 @@ def read_run(folder: Path) -> Run | None:
 
     case = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     stage = case.get("stage")
-    now = RUNNING if held(folder) else {WAITING: WAITING, "done": FAILED}.get(stage, STOPPED)
+    now: State = RUNNING if held(folder) else WAITING if stage == WAITING else FAILED if stage == "done" else STOPPED
     return Run(folder.name, now, case, read_rows(folder / "rows.jsonl"))
 
 
@@ -109,26 +190,26 @@ def read_runs(results: Path) -> list[Run]:
 # Export
 # ---------------------------------------------------------------------------
 
-def as_status(run: Run) -> dict:
+def as_status(run: Run) -> EvaluationStatus:
     """Return the progress and failures of one run."""
     case = run.case
 
-    return {
-        "key": run.key,
-        "state": run.state,
-        "stage": case.get("stage") if run.state in (RUNNING, STOPPED) else None,
-        "stage_at": case.get("stage_at"),
-        "started_at": case.get("started_at"),
-        "finished_at": case.get("finished_at"),
-        "dataset": case.get("dataset", {}).get("name"),
-        "limit": case.get("dataset", {}).get("limit"),
-        "models": case.get("models", {}),
-        "rows": len(run.rows),
-        "total": run.total,
-        "failed": run.failed,
-        "errors": [{"message": message, "rows": rows} for message, rows in run.errors.most_common(MAX_ERRORS)],
-        "problem": case.get("problem"),
-    }
+    return EvaluationStatus(
+        key=run.key,
+        state=run.state,
+        stage=case.get("stage") if run.state in (RUNNING, STOPPED) else None,
+        stage_at=case.get("stage_at"),
+        started_at=case.get("started_at"),
+        finished_at=case.get("finished_at"),
+        dataset=case.get("dataset", {}).get("name"),
+        limit=case.get("dataset", {}).get("limit"),
+        models=case.get("models", {}),
+        rows=len(run.rows),
+        total=run.total,
+        failed=run.failed,
+        errors=[RowError(message=message, rows=rows) for message, rows in run.errors.most_common(MAX_ERRORS)],
+        problem=case.get("problem"),
+    )
 
 
 def present(value):
@@ -138,43 +219,40 @@ def present(value):
     return value
 
 
-def as_run(run: Run) -> dict:
+def as_run(run: Run) -> EvaluationRun:
     """Return one run as an export record, rows included."""
     case = run.case
     dataset = case.get("dataset", {})
     models, types = case.get("models", {}), case.get("types", {})
     request = present({"operation": case.get("operation"), "output_path": case.get("output")})
 
-    return {
-        **present({
-            "key": run.key,
-            "state": run.state,
-            "started_at": case.get("started_at"),
-            "finished_at": case.get("finished_at"),
-            "application_digest": case.get("application"),
-            "dataset": {
-                key: dataset.get(key) for key in (
-                    "name", "sha256", "url", "licence", "description", "notes", "format", "split", "limit",
-                )
-            },
-            "models": {alias: {"type": types.get(alias), "name": name} for alias, name in models.items()},
-            "request": request or None,
-            "host": case.get("host"),
-            "problem": case.get("problem"),
-            "summary": case.get("summary"),
-        }),
-        "rows": run.rows,
-    }
+    return EvaluationRun(
+        key=run.key,
+        state=run.state,
+        started_at=case.get("started_at"),
+        finished_at=case.get("finished_at"),
+        application_digest=case.get("application"),
+        dataset={
+            key: dataset.get(key) for key in (
+                "name", "sha256", "url", "licence", "description", "notes", "format", "split", "limit",
+            )
+        },
+        models={alias: EvaluatedModel(type=types.get(alias), name=name) for alias, name in models.items()},
+        request=request or None,
+        host=case.get("host"),
+        problem=case.get("problem"),
+        summary=case.get("summary"),
+        rows=run.rows,
+    )
 
 
-def as_document(application: str, runs: list[Run]) -> dict:
+def as_document(application: str, runs: list[Run]) -> EvaluationDocument:
     """Return the export document. SCHEMA changes with its structure."""
-    return {
-        "schema": SCHEMA,
-        "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "application": application,
-        "runs": [as_run(run) for run in runs],
-    }
+    return EvaluationDocument(
+        exported_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        application=application,
+        runs=[as_run(run) for run in runs],
+    )
 
 
 def as_cell(value) -> object:

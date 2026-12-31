@@ -8,6 +8,8 @@ image-similarity and img23d have no handler and no entry.
 
 from dataclasses import dataclass
 
+from pydantic import BaseModel
+
 from marigold.core import schemas
 from marigold.core.enums import ModelType, OutputMimeType
 from marigold.core.models import HttpRequest, HttpResponse
@@ -30,8 +32,8 @@ class ModelTypeSpec:
     """A model type. served is False for types without a public submission route."""
 
     description: str
-    request_model: type
-    response_model: type
+    request_model: type[BaseModel]
+    response_model: type[BaseModel]
     output_fields: tuple[OutputField, ...] = ()
     served: bool = True
 

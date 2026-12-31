@@ -6,55 +6,37 @@ model name. Identical submissions share a message_id and stored output.
 
 import posixpath
 
-from fastapi import Request, Security, APIRouter
+from fastapi import APIRouter, Request, Response, Security
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from marigold.core.schemas import DeleteCacheResponse, PollResponse
 from marigold.api.auth import apikey_auth
 from marigold.core.receiver_logic import handle_delete, handle_status
+from marigold.core.responses import ApiError
 from marigold.core.storage import ObjectNotFound, StorageError, get_storage
 
 router = APIRouter()
-
-
-def _error(code: int, message: str) -> JSONResponse:
-    return JSONResponse(status_code=code, content={"status": "error", "message": message})
 
 
 @router.get(
     "/outputs/{message_id}",
     description="the output of a submission, or its status until there is one",
     response_model=PollResponse,
+    response_model_exclude_unset=True,
 )
 async def poll_result(
-    request: Request,
-    message_id: str,
-    user=Security(apikey_auth),
-):
-    code, resp = handle_status(
-        user_id=user.id,
-        message_id=message_id,
-        results_cache=request.app.state.results_cache,
-    )
-    return JSONResponse(status_code=code, content=resp)
+    request: Request, response: Response, message_id: str, user=Security(apikey_auth),
+) -> PollResponse:
+    job = handle_status(user.id, message_id, request.app.state.results_cache)
+    response.status_code = 200 if job.ended else 202
+    return job
 
 
-@router.delete(
-    "/outputs/{message_id}",
-    description="delete a stored output",
-    response_model=DeleteCacheResponse,
-)
+@router.delete("/outputs/{message_id}", description="delete a stored output")
 async def delete_result(
-    request: Request,
-    message_id: str,
-    user=Security(apikey_auth),
-):
-    code, resp = handle_delete(
-        user_id=user.id,
-        message_id=message_id,
-        results_cache=request.app.state.results_cache,
-    )
-    return JSONResponse(status_code=code, content=resp)
+    request: Request, message_id: str, user=Security(apikey_auth),
+) -> DeleteCacheResponse:
+    return handle_delete(user.id, message_id, request.app.state.results_cache)
 
 
 @router.get(
@@ -72,25 +54,18 @@ async def get_output(
     202: job queued or running. 404: unknown job, failed job, undeclared
     field, or missing object.
     """
-    results_cache = request.app.state.results_cache
-    full_id = "API#" + message_id
+    job = handle_status(user.id, message_id, request.app.state.results_cache)
 
-    status = results_cache.get_status(user.id, full_id)
+    if not job.ended:
+        return JSONResponse(status_code=202, content=job.model_dump(mode="json", exclude_unset=True))
 
-    if status is None:
-        return _error(404, "job not found")
+    if job.status == "error":
+        raise ApiError(404, "job ended in error; it has no outputs")
 
-    if status not in ("complete", "error"):
-        return JSONResponse(status_code=202, content={"status": status, "message_id": message_id})
-
-    if status == "error":
-        return _error(404, "job ended in error; it has no outputs")
-
-    response = results_cache.get_response(user.id, full_id)
-    ref = (response.get("outputs") or {}).get(field)
+    ref = ((job.result or {}).get("outputs") or {}).get(field)
 
     if not ref:
-        return _error(404, f"no output field '{field}' on this job")
+        raise ApiError(404, f"no output field '{field}' on this job")
 
     key, mimetype = ref["path"], ref["mimetype"]
     storage = get_storage()
@@ -98,9 +73,9 @@ async def get_output(
     try:
         stat = storage.stat(key)
     except ObjectNotFound:
-        return _error(404, "output is missing from the object store")
+        raise ApiError(404, "output is missing from the object store")
     except StorageError:
-        return _error(502, "object store unavailable")
+        raise ApiError(502, "object store unavailable")
 
     headers = {
         "Content-Length": str(stat.size),

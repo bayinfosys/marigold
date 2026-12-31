@@ -19,13 +19,14 @@ from urllib.parse import quote
 import httpx
 
 from fastapi import APIRouter, Request, Security
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 
 from marigold.api.auth import apikey_auth
 
 from marigold.core.catalogue import get_all_applications, get_application
 from marigold.core.db_models import ApplicationCatalogueItem
 from marigold.core.instances import instance_host
+from marigold.core.responses import ApiError, ApplicationState, ApplicationSummary
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ STATUS_TIMEOUT = 2
 ANSWER_TIMEOUT = 30
 
 
-async def application_status(item: ApplicationCatalogueItem) -> str:
+async def application_status(item: ApplicationCatalogueItem) -> ApplicationState:
     """Return running, stopped or unavailable.
 
     stopped       the instance name does not resolve: no container runs
@@ -87,26 +88,24 @@ async def application_status(item: ApplicationCatalogueItem) -> str:
 
 
 @router.get("/apps")
-async def application_list(request: Request, user=Security(apikey_auth)):
+async def application_list(request: Request, user=Security(apikey_auth)) -> list[ApplicationSummary]:
+    """List the installed applications and their status."""
     items = get_all_applications(
         request.app.state.table_backend, request.app.state.applications_table
     )
     statuses = await asyncio.gather(*(application_status(item) for item in items))
 
-    return JSONResponse(
-        status_code=200,
-        content=[
-            {
-                "name": item.name,
-                "version": item.version,
-                "description": item.description,
-                "status": status,
-                "api": f"/apps/{item.name}/api" if item.endpoint else None,
-                "tools": item.endpoint.tools if item.endpoint else [],
-            }
-            for item, status in zip(items, statuses)
-        ],
-    )
+    return [
+        ApplicationSummary(
+            name=item.name,
+            version=item.version,
+            description=item.description,
+            status=status,
+            api=f"/apps/{item.name}/api" if item.endpoint else None,
+            tools=item.endpoint.tools if item.endpoint else [],
+        )
+        for item, status in zip(items, statuses)
+    ]
 
 
 def instances_client() -> httpx.AsyncClient:
@@ -134,12 +133,6 @@ def next_hop(headers) -> int:
     """Return the request's hop count plus one. Invalid values count as 0."""
     value = headers.get(HOPS_HEADER, "0")
     return (int(value) if value.isascii() and value.isdigit() else 0) + 1
-
-
-def _error(status_code: int, message: str) -> JSONResponse:
-    return JSONResponse(
-        status_code=status_code, content={"status": "error", "message": message}
-    )
 
 
 @router.api_route("/apps/{name}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -171,15 +164,15 @@ async def pass_on(request: Request, name: str, target: bytes):
     )
 
     if item is None:
-        return _error(404, f"no application '{name}' is installed on this host")
+        raise ApiError(404, f"no application '{name}' is installed on this host")
 
     if item.endpoint is None:
-        return _error(501, f"application '{name}' declares no endpoint")
+        raise ApiError(501, f"application '{name}' declares no endpoint")
 
     hops = next_hop(request.headers)
 
     if hops > MAX_HOPS:
-        return _error(508, f"this request has been through {MAX_HOPS} applications already")
+        raise ApiError(508, f"this request has been through {MAX_HOPS} applications already")
 
     if request.scope["query_string"]:
         target += b"?" + request.scope["query_string"]
@@ -210,12 +203,12 @@ async def pass_on(request: Request, name: str, target: bytes):
             stream=True,
         )
     except httpx.ReadTimeout:
-        return _error(
+        raise ApiError(
             504, f"application '{name}' did not answer within {ANSWER_TIMEOUT} seconds"
         )
     except httpx.TransportError as e:
         logger.warning("forwarding to '%s' failed: %s: %s", name, type(e).__name__, e)
-        return _error(502, f"application '{name}' is not answering")
+        raise ApiError(502, f"application '{name}' is not answering")
 
     async def body():
         try:

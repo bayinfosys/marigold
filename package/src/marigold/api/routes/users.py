@@ -1,9 +1,8 @@
 """User-facing routes: API key management and waitlist."""
 
 from fastapi import Security, APIRouter
-from fastapi.responses import JSONResponse
 
-
+from marigold.core.responses import ApiError
 
 cognito_auth = None
 
@@ -16,7 +15,7 @@ router = APIRouter()
     description="create an API key for programmatic access",
 )
 async def create_api_key(user=Security(cognito_auth)):
-    return JSONResponse(status_code=501, content={"status": "error", "message": "not available locally"})
+    raise ApiError(501, "not available locally")
 
 
 @router.get(
@@ -24,7 +23,7 @@ async def create_api_key(user=Security(cognito_auth)):
     description="list API keys for the current user",
 )
 async def list_api_keys(user=Security(cognito_auth)):
-    return JSONResponse(status_code=501, content={"status": "error", "message": "not available locally"})
+    raise ApiError(501, "not available locally")
 
 
 @router.delete(
@@ -32,4 +31,4 @@ async def list_api_keys(user=Security(cognito_auth)):
     description="delete an API key",
 )
 async def delete_api_key(key_id: str, user=Security(cognito_auth)):
-    return JSONResponse(status_code=501, content={"status": "error", "message": "not available locally"})
+    raise ApiError(501, "not available locally")

@@ -72,11 +72,11 @@ class SubmissionResponse(BaseModel):
     status: Optional[str] = None
 
 
-
 class PollResponse(BaseModel, Generic[T]):
     """Response of GET /outputs/{message_id}.
 
-    HTTP status: 202 pending, 200 complete or failed, 404 unknown.
+    HTTP status: 202 pending, 200 complete or failed. Unknown jobs return 404
+    and an ErrorResponse.
 
     status   queued, processing, complete or error
     result   present when status is complete or error
@@ -89,9 +89,15 @@ class PollResponse(BaseModel, Generic[T]):
     expires_at: Optional[datetime] = None
     code: StatusCode = StatusCode.OK
 
+    @property
+    def ended(self) -> bool:
+        return self.status in ("complete", "error")
+
 
 class DeleteCacheResponse(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok"] = "ok"
+    message: str = "deleted"
+    message_id: str
 
 
 # ---------------------------------------------------------------------------
