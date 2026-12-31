@@ -167,6 +167,12 @@ AWS, using the torch-free modules of the package.
 
 Depends: benchmarks
 
+## Sending evaluations
+
+- `application evals export --url https://marigold.run` sends the document
+  that `--json` prints. Needs the Slim API and its keys. Nothing is sent
+  without the option
+
 ## Stub models
 
 A `stub` provider serves models that are Python handlers returning

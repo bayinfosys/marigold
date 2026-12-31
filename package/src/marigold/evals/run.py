@@ -14,8 +14,9 @@ its place. As with pytest's fixtures, a function names the values it
 wants as its parameters; VALUES lists them.
 
 A case's results are in a folder named by the case's key: rows.jsonl, a
-line per row, and run.json once every row has been answered. A finished
-case is read and not run again. An unfinished one resumes.
+line per row, state.json while it is unfinished, and run.json once every
+row has been answered. A finished case is read and not run again. An
+unfinished one resumes. results.py reads them.
 """
 
 import contextlib
@@ -29,6 +30,7 @@ import statistics
 import sys
 import time
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from marigold.evals.application import Application, SetupError
@@ -36,6 +38,7 @@ from marigold.evals.fetch import ask
 from marigold.evals.loaders import LOADERS
 from marigold.evals.plan import sha256_of
 from marigold.evals.records import Document, Row
+from marigold.evals.results import WAITING, read_rows
 from marigold.evals.scoring import find_score
 
 VALUES = {
@@ -165,17 +168,32 @@ def part(value, path: str | None):
 
 def earlier_rows(path: Path) -> dict[str, dict]:
     """What an interrupted run left. Rows that failed are tried again."""
-    rows = {}
+    return {record["id"]: record for record in read_rows(path) if record["error"] is None}
 
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue            # the line it was writing when it stopped
-            if record["error"] is None:
-                rows[record["id"]] = record
-    return rows
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def write_whole(path: Path, content: dict) -> None:
+    """So that a reader never finds half of it."""
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps(content, indent=2, ensure_ascii=False), encoding="utf-8")
+    part.rename(path)
+
+
+class State:
+    """How far a case has come, kept in its state.json for others to read."""
+
+    def __init__(self, case: dict, folder: Path):
+        self.path = folder / "state.json"
+        earlier = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        self.content = {**case, "total": earlier.get("total"), "started_at": earlier.get("started_at")}
+
+    def write(self, stage: str, **more) -> None:
+        """stage is WAITING, fetching, preparing, answering or done."""
+        self.content = {**self.content, "problem": None, **more, "stage": stage, "stage_at": now()}
+        write_whole(self.path, self.content)
 
 
 def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
@@ -236,12 +254,22 @@ def run_case(case: dict, own_steps: dict, application: Application, results: Pat
     folder.mkdir(parents=True, exist_ok=True)
 
     with alone(folder):
-        summary = run_rows(case, own_steps, application, results)
+        state = State(case, folder)
 
-        if not summary["errors"]:
-            part_file = finished.with_suffix(".part")
-            part_file.write_text(json.dumps({**case, "summary": summary}, indent=2, ensure_ascii=False))
-            part_file.rename(finished)
+        try:
+            summary = run_rows(case, own_steps, application, results, state)
+        except Exception as e:
+            state.write(state.content["stage"], problem=str(e) or type(e).__name__)
+            raise
+
+        if summary["errors"]:
+            state.write("done")
+        else:
+            write_whole(finished, {
+                **case, "total": summary["rows"], "summary": summary,
+                "started_at": state.content["started_at"], "finished_at": now(),
+            })
+            state.path.unlink()
 
     return {**summary, "stored": False}
 
@@ -254,24 +282,32 @@ def alone(folder: Path):
     handle = os.open(folder, os.O_RDONLY)
 
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for attempt in range(10):
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:     # `evals status` holds it for an instant
+                time.sleep(0.1)
+        else:
+            raise SetupError("another evaluation is running this one")
         yield
-    except BlockingIOError:
-        raise SetupError("another evaluation is running this one") from None
     finally:
         os.close(handle)
 
 
-def run_rows(case: dict, own_steps: dict, application: Application, results: Path) -> dict:
+def run_rows(case: dict, own_steps: dict, application: Application, results: Path, state: State) -> dict:
     """Answer and score every row of a case. Returns the summary."""
     rows_file = results / case["key"] / "rows.jsonl"
     dataset = dict(case["dataset"])
     values = {"dataset": dataset, "models": case["models"], "application": application, "key": case["key"], "case": case}
+    state.write("fetching", started_at=state.content["started_at"] or now())
     dataset["path"] = data_file(dataset, own_steps, results / "data", values)
 
     def records(kind):
         return (r for r in run_step(own_steps["load"], values) if isinstance(r, kind))
 
+    total = sum(1 for _ in records(Row))
+    state.write("preparing", total=min(total, dataset["limit"] or total))
     done = earlier_rows(rows_file)
     started = time.monotonic()
 
@@ -282,6 +318,7 @@ def run_rows(case: dict, own_steps: dict, application: Application, results: Pat
     prepare_seconds = time.monotonic() - started
 
     answered = []
+    state.write("answering")
 
     try:
         with open(rows_file, "w", encoding="utf-8") as f:
@@ -422,6 +459,13 @@ def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path)
     """Run every case, print a table for each dataset, and return the
     exit code."""
     own_steps = steps(evals)
+
+    for case in cases:
+        folder = results / case["key"]
+
+        if not (folder / "run.json").exists() and not (folder / "state.json").exists():
+            folder.mkdir(parents=True, exist_ok=True)
+            State(case, folder).write(WAITING)
 
     for number, case in enumerate(cases, 1):
         application = Application(platform, name, case["key"])

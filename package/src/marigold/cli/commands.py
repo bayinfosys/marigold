@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -37,6 +38,7 @@ from marigold.cli.compose import (
     run_project_compose,
 )
 from marigold.cli.application_config import version_note
+from marigold.evals import results
 from marigold.cli.config import (
     APPLICATION_CONFIG_NAME,
     host_config_path,
@@ -559,6 +561,10 @@ def _evals_run(application_dir: Path, config: dict, args) -> tuple[list[str], li
     return [part for inside, path in mounts.items() for part in ("-v", f"{path}:{inside}:ro")], options
 
 
+def _evals_results(config: dict, name: str) -> Path:
+    return cache_paths(cache_dir_from_config(config))["applications"] / name / "evals"
+
+
 def cmd_application_evaluate(args):
     """Run an application's evals: launch their container, and no more.
 
@@ -572,8 +578,8 @@ def cmd_application_evaluate(args):
         _check_running(application_dir, setting(config, "application", "name", name))
 
     mounts, options = _evals_run(application_dir, config, args)
-    results = cache_paths(cache_dir_from_config(config))["applications"] / name / "evals"
-    results.mkdir(parents=True, exist_ok=True)
+    folder = _evals_results(config, name)
+    folder.mkdir(parents=True, exist_ok=True)
 
     returncode = run_compose(
         application_dir, config,
@@ -589,8 +595,99 @@ def cmd_application_evaluate(args):
         compose_file_names=["evals"],
     )
 
-    print(f"\nmarigold: results are in {results}", file=sys.stderr)
+    print(f"\nmarigold: results are in {folder}", file=sys.stderr)
     sys.exit(returncode)
+
+
+def cmd_evals_status(args):
+    """How far each evaluation has come, what failed in it, and what the
+    platform says that would explain it."""
+    _, config, env = _application(args.target)
+    name = env["MARIGOLD_APPLICATION_NAME"]
+    runs = results.read_runs(_evals_results(config, name))
+
+    if not runs:
+        print(f"'{name}' has not been evaluated: marigold application evaluate {name}")
+
+    else:
+        lines = [["run", "dataset", "models", "state", "rows", "failed"]]
+
+        for run in runs:
+            stage = run.case.get("stage")
+            lines.append([
+                run.key[:12],
+                run.case.get("dataset", {}).get("name", "?"),
+                " ".join(f"{alias}={model}" for alias, model in run.case.get("models", {}).items()) or "-",
+                run.state + (f", {stage} for {_since(run.case['stage_at'])}" if run.state == results.RUNNING and stage
+                             else f" while {stage}" if run.state == results.STOPPED and stage else ""),
+                f"{len(run.rows)}/{run.total or '?'}",
+                str(run.failed),
+            ])
+
+        _print_table(lines)
+
+    for run in runs:
+        problems = [f"{count} row(s): {message}" for message, count in run.errors.most_common(5)]
+        if run.case.get("problem"):
+            problems.insert(0, run.case["problem"])
+        if problems:
+            print(f"\n{run.key[:12]}")
+            print("\n".join(f"  {line}" for problem in problems for line in problem.splitlines()))
+
+    print()
+    _print_platform(load_host_config().api_url())
+    sys.exit(0)
+
+
+def _since(when: str) -> str:
+    seconds = int((datetime.now(timezone.utc) - datetime.fromisoformat(when)).total_seconds())
+    return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min" if seconds < 7200 else f"{seconds // 3600} h"
+
+
+def _print_table(lines: list[list[str]]) -> None:
+    widths = [max(map(len, column)) for column in zip(*lines)]
+    for line in lines:
+        print("  " + "  ".join(value.ljust(width) for value, width in zip(line, widths)).rstrip())
+
+
+def _print_platform(base: str) -> None:
+    """What would keep an evaluation from its answers."""
+    try:
+        workers, models = _api_get(base, "/status/workers"), _api_get(base, "/models")
+    except httpx.HTTPError as e:
+        print(f"platform: no answer at {base} ({e})")
+        return
+
+    if not workers:
+        print("platform: no worker is running: marigold platform status")
+
+    for worker in workers:
+        model = worker["model"]
+        holds = f"holds {model['name']} ({model['type']})" if model else "holds no model"
+        print(f"worker {worker['worker_id']}: {holds}, seen {_since(worker['seen_at'])} ago")
+
+    for model in models:
+        if model["failed_reason"]:
+            print(f"model {model['name']} ({model['type']}) failed to load: {model['failed_reason']}")
+
+
+def cmd_evals_export(args):
+    """Every row of every stored evaluation, on standard output."""
+    _, config, env = _application(args.target)
+    name = env["MARIGOLD_APPLICATION_NAME"]
+    runs = results.read_runs(_evals_results(config, name))
+
+    if not runs:
+        raise LookupError(f"'{name}' has not been evaluated: marigold application evaluate {name}")
+
+    if args.json:
+        json.dump(results.as_document(name, runs), sys.stdout, indent=2, ensure_ascii=False)
+        print()
+    else:
+        results.write_csv(runs, sys.stdout)
+
+    print(f"marigold: {sum(len(run.rows) for run in runs)} row(s) of {len(runs)} run(s)", file=sys.stderr)
+    sys.exit(0)
 
 
 def cmd_application_create(args):

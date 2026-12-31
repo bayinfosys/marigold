@@ -149,11 +149,51 @@ marigold application evaluate rank-demo --add-models mine.yaml
 
 A model that is not in the cache is skipped, and named.
 
+## Progress and problems
+
+```sh
+marigold application evals status <name>
+```
+
+lists every evaluation of the application that is stored: its state, how
+many rows have an answer, and how many of those failed.
+
+| State | Means |
+|---|---|
+| `not started` | planned by an evaluation that has not come to it |
+| `running` | being computed, with the step it is at: `fetching`, `preparing` or `answering` |
+| `stopped` | interrupted, or ended by a problem. The next evaluation continues it |
+| `failed` | every row was tried, and some gave an error. The next evaluation tries those again |
+| `finished` | every row has an answer |
+
+Below the list are the errors with the number of rows that have each,
+and what the platform says: the workers that are running, the model each
+holds, and the models that failed to load. The command works while an
+evaluation runs, and with the platform stopped.
+
+## Export
+
+```sh
+marigold application evals export <name> > rows.csv
+marigold application evals export <name> --json > evals.json
+```
+
+gives every row that is stored, of unfinished evaluations too. The CSV
+has a line for each row: `run`, `state`, `finished_at`, `dataset`,
+`limit`, `id`, `expected`, `output`, `seconds` and `error`, with
+`models.<alias>`, `input.<field>` and `scores.<name>`. Lists and objects
+in it are JSON.
+
+The JSON is one document, `{"application": ..., "runs": [...]}`. Each run
+also has its host, the models' types and the dataset's sha256 and
+licence, and holds its rows.
+
 ## Results
 
 Results are in the cache, at `data/applications/<name>/evals/`. In it,
 `<key>/rows.jsonl` has each row's input, output, scores, time, usage and
-error, and `<key>/run.json` the summary, the host and the models.
+error, and `<key>/run.json` the summary, the host, the models and the
+time. `<key>/state.json` takes its place until every row has an answer.
 `summary.csv` is the table of the last command, and `data/` holds the
 files that were fetched.
 

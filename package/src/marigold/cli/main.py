@@ -131,6 +131,18 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="a models.yaml of your own, beside the application's")
     evaluate_p.set_defaults(func=commands.cmd_application_evaluate)
 
+    evals_p = app_sub.add_parser("evals", help="what is stored of an application's evaluations")
+    evals_sub = evals_p.add_subparsers(dest="evals_command", required=True)
+
+    evals_status_p = evals_sub.add_parser("status", help="how far each evaluation has come, and what failed")
+    evals_status_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
+    evals_status_p.set_defaults(func=commands.cmd_evals_status)
+
+    evals_export_p = evals_sub.add_parser("export", help="every row of every evaluation, as CSV")
+    evals_export_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
+    evals_export_p.add_argument("--json", action="store_true", help="as one JSON document, with each run's host, models and data")
+    evals_export_p.set_defaults(func=commands.cmd_evals_export)
+
     create_p = app_sub.add_parser("create", help="build an application archive from a directory")
     create_p.add_argument("target", nargs="?", default=".", help="application directory")
     create_p.add_argument("-o", "--output", default=".", help="output directory, or a filename ending in .tar.gz")
@@ -271,6 +283,9 @@ def main():
 
     try:
         args.func(args)
+    except BrokenPipeError:         # what reads the output has had enough
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)
     except KeyboardInterrupt:
         print("\nmarigold: interrupted", file=sys.stderr)
         sys.exit(130)
