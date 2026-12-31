@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.9.3 (2026-12-31)
+
+### Added
+
+- Evals ask the fetch application (evals fetch, 2026-12-30-evals-fetch/0000)
+- Say what a dataset is when it cannot be fetched (evals notes, 2026-12-30-evals-notes/0000)
+
+### Fixed
+
+- Variables for the application's container (application environment, 2026-12-30-application-environment/0000)
+
 ## v0.9.2 (2026-12-30)
 
 ### Added
