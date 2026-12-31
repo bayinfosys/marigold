@@ -94,10 +94,10 @@ def evaluate(options: argparse.Namespace) -> int:
 
     # -- the host --
 
-    host = platform.request("GET", "/status/system").json()
+    host = platform.request("GET", "/status/platform").json()
 
     if not host["workers"]:
-        raise SetupError("no worker is running, so nothing would answer: marigold platform status")
+        raise SetupError("no worker is running, so nothing would answer: marigold status platform")
 
     # -- the evaluation --
 

@@ -55,7 +55,7 @@ Compose project `marigold`, configured by `marigold-host.toml`.
 
 ```sh
 marigold platform start
-marigold platform status
+marigold status platform
 marigold platform logs [service]
 marigold platform stop
 ```

@@ -54,6 +54,8 @@ downloads the models and can take a long time. See
 ## Operating
 
 ```sh
+marigold status platform                 # containers, version, workers
+marigold status usage                    # requests, time, memory and power per model
 marigold models inspect                  # catalogue, with status
 marigold models inspect qwen/qwen3-8b    # settings, last load, usage, events
 marigold application verify              # installed files against digests

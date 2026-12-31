@@ -297,7 +297,22 @@ def cmd_platform_stop(args):
     sys.exit(returncode | run_project_compose(PLATFORM_PROJECT, ["down"]))
 
 
-def cmd_platform_status(args):
+def cmd_platform_logs(args):
+    """Tail platform logs."""
+    extra = ["logs"] if args.no_follow else ["logs", "-f"]
+
+    if args.service:
+        extra.append(args.service)
+
+    sys.exit(run_project_compose(PLATFORM_PROJECT, extra))
+
+
+# ---------------------------------------------------------------------------
+# status
+# ---------------------------------------------------------------------------
+
+def cmd_status_platform(args):
+    """Print containers, version, model settings and workers."""
     # TODO: after printing ps, compare running image tags against the
     # resolved tag and print a line per service that differs
     returncode = run_project_compose(PLATFORM_PROJECT, ["ps", "-a"])
@@ -311,14 +326,17 @@ def cmd_platform_status(args):
 
 
 def _print_status(base: str):
-    """Print version and database status from the API. Print nothing if it does not respond."""
+    """Print version, host model settings and workers from the API."""
     try:
-        status, workers = _api_get(base, "/status"), _api_get(base, "/status/workers")
+        status, platform, workers = (_api_get(base, f"/status{path}") for path in ("", "/platform", "/workers"))
     except httpx.HTTPError:
         print(f"\nthe platform does not answer at {base}")
         return
 
     print(f"\nmarigold {status['version']}, since {status['started_at']}")
+
+    if platform["models"]:
+        print(f"  [models] {json.dumps(platform['models'])}")
 
     for worker in workers:
         details = worker["environment"] or {}
@@ -331,14 +349,57 @@ def _print_status(base: str):
         print("  no worker has reported in the last few minutes")
 
 
-def cmd_platform_logs(args):
-    """Tail platform logs."""
-    extra = ["logs"] if args.no_follow else ["logs", "-f"]
+def _usage_filters(args) -> dict:
+    given = {name: getattr(args, name) for name in ("model", "application", "since", "until")}
+    return {name: value for name, value in given.items() if value is not None}
 
-    if args.service:
-        extra.append(args.service)
 
-    sys.exit(run_project_compose(PLATFORM_PROJECT, extra))
+def cmd_status_usage(args):
+    """Print usage totals for each model and application."""
+    base = load_host_config().api_url()
+
+    try:
+        response = httpx.get(f"{base}/status/usage", params=_usage_filters(args), timeout=60)
+    except httpx.HTTPError as e:
+        sys.exit(f"marigold: no response from {base} ({e})")
+
+    if response.is_error:
+        sys.exit(f"marigold: {base}/status/usage returned HTTP {response.status_code}: {response.text}")
+
+    if not (totals := response.json()):
+        print("no usage records")
+        return
+
+    lines = [[
+        "model", "type", "application", "requests", "input", "output", "p50 ms", "p90 ms", "p99 ms",
+        "peak VRAM", "mean W", "peak W",
+    ]]
+    for item in totals:
+        lines.append([
+            item["model_name"], item["model_type"], item["application_id"] or "-", str(item["requests"]),
+            str(item["input_tokens"]), str(item["output_tokens"]),
+            *(str(item["duration_ms"][p]) for p in ("p50", "p90", "p99")),
+            _gb(item["vram_bytes_peak"]), f"{item['power_watts_mean']:.0f}", f"{item['power_watts_peak']:.0f}",
+        ])
+    _print_table(lines)
+
+
+def cmd_status_usage_export(args):
+    """Write one record per request to standard output."""
+    base = load_host_config().api_url()
+    query = {**_usage_filters(args), "format": "json" if args.json else "csv"}
+
+    try:
+        with httpx.stream("GET", f"{base}/status/usage/export", params=query, timeout=60) as response:
+            if response.is_error:
+                response.read()
+                sys.exit(f"marigold: {base}/status/usage/export returned HTTP {response.status_code}: {response.text}")
+
+            for block in response.iter_bytes():
+                sys.stdout.buffer.write(block)
+            sys.stdout.buffer.flush()
+    except httpx.HTTPError as e:
+        sys.exit(f"marigold: export incomplete: no response from {base} ({e})")
 
 
 # ---------------------------------------------------------------------------
@@ -648,13 +709,13 @@ def _print_platform(base: str, runs: list[dict]) -> dict[str, str]:
         workers, models = _api_get(base, "/status/workers"), _api_get(base, "/models")
     except httpx.HTTPError as e:
         print(f"platform: no response from {base} ({e})")
-        return {"marigold platform status": "container state"}
+        return {"marigold status platform": "container state"}
 
     suggestions = {}
 
     if not workers:
         print("worker: none running")
-        suggestions["marigold platform status"] = "container state"
+        suggestions["marigold status platform"] = "container state"
         suggestions["marigold platform logs worker"] = "worker errors"
 
     for worker in workers:

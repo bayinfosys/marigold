@@ -132,18 +132,65 @@ Example, with a subset of the fields:
 
 ## Status
 
-| Route | Returns |
-|---|---|
-| `GET /status` | version, start time and database status. 503 without a database connection |
-| `GET /status/system` | version, host `[models]` settings, and the hardware, drivers and library versions of running workers |
-| `GET /status/workers` | running workers, each with its loaded model, settings, dtype and bytes per device |
+| Route | Returns | CLI |
+|---|---|---|
+| `GET /status` | version, start time and database status. 503 without a database connection | `marigold status platform` |
+| `GET /status/platform` | version, host `[models]` settings, and the hardware, drivers and library versions of running workers | `marigold status platform` |
+| `GET /status/workers` | running workers, each with its loaded model, settings, dtype and bytes per device | `marigold status platform` |
+| `GET /status/usage` | usage totals for each model and application | `marigold status usage` |
+| `GET /status/usage/export?format=csv` | one record per request; `format` is `csv` (default) or `json` | `marigold status usage export` |
 
-`/status/system` contains only values that affect results, for storage
+`/status/platform` contains only values that affect results, for storage
 with a result. Restarts do not change it. Workers with identical
-environments are listed once.
+environments are listed once. The CLI command also lists containers.
 
 Workers report every minute and are listed for three minutes after their
 last report.
+
+### Usage
+
+```sh
+marigold status usage
+marigold status usage --since 2026-12-31 --application semantic-search
+marigold status usage export --model baai/bge-m3 > usage.csv
+curl -o usage.json "http://localhost:8000/status/usage/export?format=json"
+```
+
+Query parameters and options:
+
+| Parameter | Option | Description |
+|---|---|---|
+| `model` | `--model` | model name |
+| `application` | `--application` | application id |
+| `since` | `--since` | earliest time, ISO 8601. UTC unless a zone is given |
+| `until` | `--until` | end of the period, exclusive |
+
+Fields of an exported record:
+
+| Field | Description |
+|---|---|
+| `recorded_at` | time the request ended, UTC |
+| `message_id` | request identifier |
+| `model_type`, `model_name` | model |
+| `application_id` | submitting application, or empty |
+| `duration`, `inference` | total and inference time, ms |
+| `input_tokens`, `output_tokens` | token counts |
+| `memory_usage` | peak process memory, KB |
+| `load_time_ms` | load time of the model, repeated for each request |
+| `model_size_bytes` | model size |
+| `vram_usage_bytes`, `vram_usage_bytes_peak` | VRAM in use, and its peak |
+| `cpu_offload_bytes` | model bytes off the GPU |
+| `power_watts_mean`, `power_watts_peak` | GPU power |
+| `worker_id` | worker |
+
+The JSON document contains `schema` (`marigold-usage/1`), `exported_at`
+and `requests`. User ids and host names are not exported.
+
+Limitations:
+
+- Requests answered from the results cache have no record.
+- GPU power is sampled every 0.1 s. Values for shorter requests come from
+  few samples.
 
 ## Applications
 

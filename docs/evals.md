@@ -252,7 +252,7 @@ Results are stored in the cache under `data/applications/<name>/evals/`.
 The run key is a hash of:
 
 - the host: worker hardware and libraries, marigold version and
-  `[models]` settings, from `GET /status/system`
+  `[models]` settings, from `GET /status/platform`
 - the application [digest](manifests.md)
 - the dataset sha256, scores and limit
 - the models' catalogue entries
@@ -266,7 +266,7 @@ Limitations:
 - Model outputs requested by an application are cached by model name and
   request body. They are reused after a change to the host.
 - Model usage is recorded for direct model calls only.
-- A stopped worker remains in `/status/system` for up to 3 minutes.
+- A stopped worker remains in `/status/platform` for up to 3 minutes.
 
 ## Step overrides
 

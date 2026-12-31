@@ -76,13 +76,38 @@ def build_parser() -> argparse.ArgumentParser:
     plat_stop_p = plat_sub.add_parser("stop", help="stop every application, then the platform")
     plat_stop_p.set_defaults(func=commands.cmd_platform_stop)
 
-    plat_status_p = plat_sub.add_parser("status", help="show container and API status")
-    plat_status_p.set_defaults(func=commands.cmd_platform_status)
-
     plat_logs_p = plat_sub.add_parser("logs", help="tail platform logs")
     plat_logs_p.add_argument("service", nargs="?", default=None, help="restrict to one service")
     plat_logs_p.add_argument("--no-follow", action="store_true", help="print current logs and exit")
     plat_logs_p.set_defaults(func=commands.cmd_platform_logs)
+
+    # status
+    status = sub.add_parser("status", help="show platform state and usage")
+    status_sub = status.add_subparsers(dest="status_command", required=True)
+
+    status_platform_p = status_sub.add_parser("platform", help="show containers, version and workers")
+    status_platform_p.set_defaults(func=commands.cmd_status_platform)
+
+    def usage_filters(default) -> argparse.ArgumentParser:
+        parent = argparse.ArgumentParser(add_help=False, argument_default=default)
+        parent.add_argument("--model", metavar="NAME", help="model name")
+        parent.add_argument("--application", metavar="NAME", help="application id")
+        parent.add_argument("--since", metavar="TIME", help="earliest time, ISO 8601; UTC unless a zone is given")
+        parent.add_argument("--until", metavar="TIME", help="end of the period, exclusive")
+        return parent
+
+    usage_p = status_sub.add_parser(
+        "usage", parents=[usage_filters(None)], help="show usage of each model and application",
+    )
+    usage_p.set_defaults(func=commands.cmd_status_usage)
+    usage_sub = usage_p.add_subparsers(dest="usage_command")
+
+    # SUPPRESS keeps the values of options given before "export".
+    usage_export_p = usage_sub.add_parser(
+        "export", parents=[usage_filters(argparse.SUPPRESS)], help="export one record per request",
+    )
+    usage_export_p.add_argument("--json", action="store_true", help="JSON; the default is CSV")
+    usage_export_p.set_defaults(func=commands.cmd_status_usage_export)
 
     # application: build, install and run
     app = sub.add_parser(
