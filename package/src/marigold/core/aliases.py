@@ -1,14 +1,13 @@
-"""Aliases: the models an application takes as parameters.
+"""Aliases: application parameters that select a model.
 
-marigold.toml declares each with an initial value:
+Declared in marigold.toml with an initial value:
 
     [aliases]
     embedding = "sentence-transformers/all-minilm-l6-v2"
     reranker = "text-similarity"
 
-A value names a model, a model type, or both as type/name, which is how
-the API addresses a model. The same rules hold wherever a value is given:
-in marigold.toml, in the application's evals, and on the command line.
+A value is a model name, a model type, or type/name. The same syntax
+applies in [evals.aliases] and on the command line.
 """
 
 from typing import Annotated
@@ -27,15 +26,12 @@ Alias = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
 
 
 class EvalsSection(BaseModel):
-    """[evals] in marigold.toml: what an evaluation calls, the values it
-    tries, and the image it runs in.
+    """The [evals] section of marigold.toml.
 
-    aliases    {alias: values to try}. One left out is tried with every
-               model of its type
-    operation  the operation of the application's API that takes a row
-    output     where the output is in the answer, such as "items.id"
-    image      an image to run in place of marigold-evals. It is given the
-               same files, environment and arguments
+    aliases     {alias: values to evaluate}. Default: every model of the type
+    operation   API operation that accepts a row
+    output      path of the output in the response, for example "items.id"
+    image       replacement for the marigold-evals image
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -47,7 +43,7 @@ class EvalsSection(BaseModel):
 
 
 def parse(value: str) -> tuple[str | None, str | None]:
-    """(type, name), either of them None when the value leaves it out."""
+    """Return (type, name). Either is None when omitted from the value."""
     value = value.strip().lower()
     first, _, rest = value.partition("/")
 
@@ -57,13 +53,11 @@ def parse(value: str) -> tuple[str | None, str | None]:
 
 
 def matching(value: str, own: list[Key], platform: list[Key], wanted: str | None = None) -> list[Key]:
-    """The models a value stands for, in order.
+    """Return the models that match a value.
 
-    A type stands for every model of that type: the application's own as
-    models.yaml lists them, or, when it lists none, the platform's by
-    name. A name stands for one model, the application's own or another
-    on the platform. wanted is the type to take for a name that has
-    several.
+    A type matches the application's models of that type in models.yaml
+    order, or the platform's when it declares none. A name matches one
+    model. wanted selects the type of a name that has several.
     """
     type, name = parse(value)
 
@@ -88,5 +82,5 @@ def matching(value: str, own: list[Key], platform: list[Key], wanted: str | None
 
 
 def initial(value: str, own: list[Key], platform: list[Key]) -> Key:
-    """The model an alias has when nothing else is given."""
+    """Return the default model of an alias."""
     return matching(value, own, platform)[0]

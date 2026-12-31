@@ -1,22 +1,20 @@
-"""Carry out the cases of a plan, each one dataset with one combination of
-models. A case goes through six steps:
+"""Run execution.
 
-    fetch     returns the dataset's file, when data.toml gives a url
-    load      yields the dataset's Documents and Rows
-    prepare   gives the application the Documents
-    submit    sends one Row to the application, and returns its output
-    score     compares an output with what was expected
-    log       is given each row's record
+Steps:
 
-Each has a default below, which works for every dataset and application.
-A function of the same name in the application's evals/evaluate.py takes
-its place. As with pytest's fixtures, a function names the values it
-wants as its parameters; VALUES lists them.
+    fetch     download the dataset file
+    load      yield Documents and Rows
+    prepare   load Documents into the application
+    submit    send a Row and return the output
+    score     return scores for an output
+    log       receive the record of each row
 
-A case's results are in a folder named by the case's key: rows.jsonl, a
-line per row, state.json while it is unfinished, and run.json once every
-row has been answered. A finished case is read and not run again. An
-unfinished one resumes. results.py reads them.
+A function of the same name in evals/evaluate.py overrides a step.
+Arguments are injected by parameter name; see VALUES.
+
+Results are stored in a folder named by run key. Finished runs are read
+from storage, interrupted runs resume and failed rows are retried. See
+results.py for the file layout.
 """
 
 import contextlib
@@ -74,12 +72,10 @@ def load(dataset):
 
 
 def prepare(documents, dataset):
-    """Nothing, for a dataset without Documents.
+    """Reject datasets with Documents.
 
-    An application that needs them defines this. What it returns is
-    added to the fields of every row, such as the name of the collection
-    the documents went in. It may yield that in place of returning it:
-    what follows the yield runs once the rows are done.
+    An override returns fields to add to every row, for example a collection
+    name. A generator may yield them; code after the yield runs as cleanup.
     """
     if next(documents, None) is not None:
         raise SetupError(
@@ -89,8 +85,7 @@ def prepare(documents, dataset):
 
 
 def submit(row, models, application, prepared, case):
-    """Call the operation with the row's fields and the models, each model
-    in the field that has the name of its alias."""
+    """Invoke the operation with the row's fields and one field per alias."""
     fields = {**(prepared or {}), **row.input}
 
     if case["operation"]:
@@ -119,14 +114,13 @@ STEPS = {f.__name__: f for f in (fetch, load, prepare, submit, score, log)}
 
 
 def steps(folder: Path) -> dict:
-    """The default steps, with those of the application's evals folder in
-    their place."""
+    """Return the default steps, updated with overrides from evaluate.py."""
     path = folder / "evaluate.py"
 
     if not path.exists():
         return dict(STEPS)
 
-    sys.path.insert(0, str(folder))     # evaluate.py can import what is beside it
+    sys.path.insert(0, str(folder))     # allow imports from evals/
     spec = importlib.util.spec_from_file_location("evaluate", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["evaluate"] = module
@@ -143,7 +137,7 @@ def steps(folder: Path) -> dict:
 
 
 def run_step(function, values: dict):
-    """Call a step with the values its parameters name."""
+    """Call a step with arguments selected by parameter name."""
     names = inspect.signature(function).parameters
 
     if absent := [name for name in names if name not in values]:
@@ -156,8 +150,7 @@ def run_step(function, values: dict):
 # ---------------------------------------------------------------------------
 
 def part(value, path: str | None):
-    """The part of an answer that a path names: "items.id" is the id of
-    every item, "choices.0.content" the first choice's content."""
+    """Select part of a response by path, for example "items.id" or "choices.0.content"."""
     for step in path.split(".") if path else []:
         if isinstance(value, list) and not step.isdigit():
             value = [item[step] for item in value]
@@ -167,7 +160,7 @@ def part(value, path: str | None):
 
 
 def earlier_rows(path: Path) -> dict[str, dict]:
-    """What an interrupted run left. Rows that failed are tried again."""
+    """Return the successful rows of an interrupted run."""
     return {record["id"]: record for record in read_rows(path) if record["error"] is None}
 
 
@@ -176,14 +169,14 @@ def now() -> str:
 
 
 def write_whole(path: Path, content: dict) -> None:
-    """So that a reader never finds half of it."""
+    """Write a JSON file atomically."""
     part = path.with_suffix(".part")
     part.write_text(json.dumps(content, indent=2, ensure_ascii=False), encoding="utf-8")
     part.rename(path)
 
 
 class State:
-    """How far a case has come, kept in its state.json for others to read."""
+    """Progress of a run, stored in state.json."""
 
     def __init__(self, case: dict, folder: Path):
         self.path = folder / "state.json"
@@ -191,14 +184,13 @@ class State:
         self.content = {**case, "total": earlier.get("total"), "started_at": earlier.get("started_at")}
 
     def write(self, stage: str, **more) -> None:
-        """stage is WAITING, fetching, preparing, answering or done."""
+        """Store the stage: WAITING, fetching, preparing, answering or done."""
         self.content = {**self.content, "problem": None, **more, "stage": stage, "stage_at": now()}
         write_whole(self.path, self.content)
 
 
 def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
-    """Where a dataset's file is, fetched if it is not there yet. It is
-    kept by its sha256, so it may also be put there by hand."""
+    """Return the path of a dataset file. Fetch it when absent and verify its sha256."""
     if dataset["path"]:
         return dataset["path"]
 
@@ -225,7 +217,7 @@ def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
 
 
 def check(case: dict, own_steps: dict, application: Application):
-    """Refuse what would run and mean nothing."""
+    """Reject configurations with no scores, or with aliases the operation ignores."""
     dataset = case["dataset"]
 
     if own_steps["score"] is score:
@@ -244,7 +236,7 @@ def check(case: dict, own_steps: dict, application: Application):
 
 
 def run_case(case: dict, own_steps: dict, application: Application, results: Path) -> dict:
-    """Run one case, or read it when it is finished. Returns its summary."""
+    """Execute a run, or read a finished one. Return its summary."""
     folder = results / case["key"]
     finished = folder / "run.json"
 
@@ -276,9 +268,10 @@ def run_case(case: dict, own_steps: dict, application: Application, results: Pat
 
 @contextlib.contextmanager
 def alone(folder: Path):
-    """Hold a case's folder. Two evaluations with the same key would write
-    the same rows, and what prepare stores under the key they would
-    replace and delete for each other. The hold ends with the process."""
+    """Lock a run's folder. Raise SetupError when it is already locked.
+
+    Concurrent runs with one key would overwrite rows and application data.
+    """
     handle = os.open(folder, os.O_RDONLY)
 
     try:
@@ -286,7 +279,7 @@ def alone(folder: Path):
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except BlockingIOError:     # `evals status` holds it for an instant
+            except BlockingIOError:     # brief lock from `evals status`
                 time.sleep(0.1)
         else:
             raise SetupError("another evaluation is running this one")
@@ -296,7 +289,7 @@ def alone(folder: Path):
 
 
 def run_rows(case: dict, own_steps: dict, application: Application, results: Path, state: State) -> dict:
-    """Answer and score every row of a case. Returns the summary."""
+    """Submit and score every row. Return the summary."""
     rows_file = results / case["key"] / "rows.jsonl"
     dataset = dict(case["dataset"])
     values = {"dataset": dataset, "models": case["models"], "application": application, "key": case["key"], "case": case}
@@ -311,7 +304,7 @@ def run_rows(case: dict, own_steps: dict, application: Application, results: Pat
     done = earlier_rows(rows_file)
     started = time.monotonic()
 
-    # prepare may be a generator, whose code after the yield tidies up.
+    # A generator resumes after the last row for cleanup.
     preparing = run_step(own_steps["prepare"], {**values, "documents": records(Document)})
     generator = preparing if inspect.isgenerator(preparing) else None
     values["prepared"] = next(generator, None) if generator else preparing
@@ -322,7 +315,7 @@ def run_rows(case: dict, own_steps: dict, application: Application, results: Pat
 
     try:
         with open(rows_file, "w", encoding="utf-8") as f:
-            for record in done.values():        # kept, should this stop again
+            for record in done.values():        # preserve completed rows
                 f.write(json.dumps(record, ensure_ascii=False) + "\n")
             f.flush()
 
@@ -366,8 +359,7 @@ def run_row(row: Row, case: dict, own_steps: dict, values: dict) -> dict:
         answer = run_step(own_steps["submit"], {**values, "row": row})
         record["seconds"] = round(time.monotonic() - started, 4)
 
-        # A model says what it used. An application's own answer does not
-        # cover the calls it made, so its usage is unknown.
+        # Usage is available from models only. Applications do not report it.
         if not case["operation"] and isinstance(answer, dict):
             record["usage"] = answer.get("usage")
 
@@ -387,7 +379,7 @@ def run_row(row: Row, case: dict, own_steps: dict, values: dict) -> dict:
         json.dumps(record["output"])
     except SetupError:
         raise
-    except Exception as e:      # one row's trouble, whatever code it is in
+    except Exception as e:      # record per row and continue
         record["error"] = f"{type(e).__name__}: {e}"
         record["output"] = None
         record["scores"] = {}
@@ -396,7 +388,7 @@ def run_row(row: Row, case: dict, own_steps: dict, values: dict) -> dict:
 
 
 def summarise(records: list[dict], prepare_seconds: float) -> dict:
-    """Means over the rows. A row that failed scores 0."""
+    """Return mean scores and timings. Failed rows score 0."""
     names = list(dict.fromkeys(name for record in records for name in record["scores"]))
     times = [record["seconds"] for record in records if record["error"] is None]
     inference = [r["usage"]["inference"] for r in records if (r["usage"] or {}).get("inference") is not None]
@@ -422,12 +414,10 @@ def progress(number: int, results: list[dict]):
 
 
 def table(cases: list[dict]) -> list[list[str]]:
-    """One dataset's cases, the best first by its first score.
+    """Return the result table of a dataset, sorted by its first score.
 
-    The time shown is the model's own, from the usage kept with each
-    output, so it holds when the output was stored earlier. How long an
-    application took is in the results, and does not compare: a stored
-    output answers the next combination that asks a model the same.
+    Inference time is taken from model usage, which is stored with each
+    output. Application response time is excluded: stored outputs distort it.
     """
     aliases = list(cases[0]["models"])
     names = list(dict.fromkeys(name for case in cases for name in case["summary"]["scores"]))
@@ -456,8 +446,7 @@ def show(title: str, rows: list[list[str]]):
 
 
 def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path) -> int:
-    """Run every case, print a table for each dataset, and return the
-    exit code."""
+    """Execute every run and print a table per dataset. Return the exit status."""
     own_steps = steps(evals)
 
     for case in cases:

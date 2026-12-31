@@ -1,4 +1,4 @@
-"""python -m marigold.evals: evaluate one application, from start to end."""
+"""Command-line entry point for application evaluation."""
 
 import argparse
 import os

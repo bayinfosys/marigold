@@ -1,12 +1,8 @@
-"""Loaders: functions that read one format and yield Rows and Documents.
+"""Dataset loaders.
 
-A loader takes the dataset, its entry in data.toml with `path` as the
-file on disk. It knows nothing of the application or the scores, and the
-rest of the framework knows nothing of its format. To add a format,
-write a function and list it in LOADERS.
-
-A loader is called again for each pass over the data, so it yields
-rather than holding everything.
+A loader takes a dataset entry, with path set to the file on disk, and
+yields Rows and Documents. It is called once per pass over the data.
+Register new formats in LOADERS.
 """
 
 import csv
@@ -21,13 +17,12 @@ from marigold.evals.records import Document, Row
 
 
 def load_csv(dataset: dict) -> Iterator[Row]:
-    """A CSV file with a header line. Each line is a Row.
+    """Load a CSV file with a header line. Yields one Row per line.
 
-    expected names the column with the answer, and `id`, when there is
-    one, identifies the line. The other columns are request fields of the
-    same names; `fields` picks columns and names the field each fills:
-
-        fields = { prompt = "Question" }
+    expected   column with the reference answer
+    id         optional column with the row identifier
+    fields     {request field: column}. Default: columns map to fields of the
+               same name
     """
     answer, fields = dataset.get("expected"), dataset.get("fields")
 
@@ -52,16 +47,14 @@ def load_csv(dataset: dict) -> Iterator[Row]:
 
 
 def load_beir(dataset: dict) -> Iterator[Document | Row]:
-    """A retrieval dataset in the layout of the BEIR benchmark, as a
-    folder or a zip file:
+    """Load a BEIR retrieval dataset from a folder or zip file.
 
-        corpus.jsonl        {"_id", "title", "text"}   a Document each
-        queries.jsonl       {"_id", "text"}            a Row each
+        corpus.jsonl        {"_id", "title", "text"}   Documents
+        queries.jsonl       {"_id", "text"}            Rows
         qrels/<split>.tsv   query, document, relevance
 
-    A Row's expected is {document id: relevance}. Queries without a
-    judgement in the split are left out. split is "test" unless the
-    dataset names another.
+    expected is {document id: relevance}. Queries without judgements in the
+    split are omitted. The default split is "test".
     """
     split = dataset.get("split") or "test"
 
@@ -84,8 +77,7 @@ def load_beir(dataset: dict) -> Iterator[Document | Row]:
 
 
 def _open(path: str, name: str):
-    """A text file inside a folder or a zip. A published zip holds one
-    folder with the files in it."""
+    """Open a text file in a folder or zip. Accepts a zip with one top-level folder."""
     root = Path(path)
 
     if root.is_dir():

@@ -163,3 +163,18 @@ concept is accepted only when there is no existing prior.
 
 Implication: changes favour the familiar form over the novel one, and
 documentation stays short enough to read in full.
+
+---
+
+## 10. Reads are available in the CLI and the API
+
+A read operation on platform data has a CLI command and an API route,
+with the same names, fields and values. Both call one implementation.
+
+Two groups of operations have a single interface. Operations on the
+host are CLI commands: start, stop, install, evaluate, cache and
+configuration. They create containers or write to the host's disk, and
+the API has access to neither. Inference requests are API routes.
+
+Implication: a new read command is added with its route. The API has no
+Docker socket and mounts host directories read-only.

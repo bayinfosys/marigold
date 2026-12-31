@@ -121,26 +121,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate_p = app_sub.add_parser(
         "evaluate",
-        help="score the application on its evals, with every combination of its models",
+        help="run the application's evals",
     )
     evaluate_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
-    evaluate_p.add_argument("--dataset", action="append", default=[], metavar="NAME", help="only this dataset; may be repeated")
-    evaluate_p.add_argument("--alias", action="append", default=[], metavar="ALIAS=VALUE", help="try this as the alias: a model, or a model type for all of them; may be repeated")
-    evaluate_p.add_argument("--limit", type=int, metavar="N", help="only the first N rows of each dataset")
-    evaluate_p.add_argument("--add-data", action="append", default=[], metavar="FILE", help="a data.toml of your own, beside the application's")
-    evaluate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="a models.yaml of your own, beside the application's")
+    evaluate_p.add_argument("--dataset", action="append", default=[], metavar="NAME", help="dataset to run; repeatable")
+    evaluate_p.add_argument("--alias", action="append", default=[], metavar="ALIAS=VALUE", help="model, or model type, for an alias; repeatable")
+    evaluate_p.add_argument("--limit", type=int, metavar="N", help="submit the first N rows; all documents are loaded")
+    evaluate_p.add_argument("--add-data", action="append", default=[], metavar="FILE", help="additional data.toml; repeatable")
+    evaluate_p.add_argument("--add-models", action="append", default=[], metavar="FILE", help="additional models.yaml; repeatable")
     evaluate_p.set_defaults(func=commands.cmd_application_evaluate)
 
-    evals_p = app_sub.add_parser("evals", help="what is stored of an application's evaluations")
+    evals_p = app_sub.add_parser("evals", help="stored evaluation results")
     evals_sub = evals_p.add_subparsers(dest="evals_command", required=True)
 
-    evals_status_p = evals_sub.add_parser("status", help="how far each evaluation has come, and what failed")
+    evals_status_p = evals_sub.add_parser("status", help="show progress and failures")
     evals_status_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
     evals_status_p.set_defaults(func=commands.cmd_evals_status)
 
-    evals_export_p = evals_sub.add_parser("export", help="every row of every evaluation, as CSV")
+    evals_export_p = evals_sub.add_parser("export", help="export all rows as CSV or JSON")
     evals_export_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
-    evals_export_p.add_argument("--json", action="store_true", help="as one JSON document, with each run's host, models and data")
+    evals_export_p.add_argument("--json", action="store_true", help="JSON, including host, models and dataset")
     evals_export_p.set_defaults(func=commands.cmd_evals_export)
 
     create_p = app_sub.add_parser("create", help="build an application archive from a directory")

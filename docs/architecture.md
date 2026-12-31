@@ -183,10 +183,11 @@ compose projects share them.
 | Host path (under the cache root) | cache-init | worker | api | instance |
 |---|---|---|---|---|
 | `data/models` | read-write | read-only | -- | -- |
-| `data/applications` | read-only (`/applications`) | -- | -- | -- |
+| `data/applications` | read-only (`/applications`) | -- | read-only (`/data/applications`) | -- |
 | `data/applications/_src/<digest>` | via the above | -- | -- | read-only (`/app`) |
 | `data/applications/<name>/outputs` | -- | -- | -- | read-write (`/outputs`) |
-| `data/outputs`, `data/tmp` | -- | read-write | -- | -- |
+| `data/outputs` | -- | read-write | read-only | -- |
+| `data/tmp` | -- | read-write | -- | -- |
 | `data/postgres` | -- | -- | -- | -- (postgres only) |
 | `data/databases` | -- | -- | -- | -- (databases only) |
 

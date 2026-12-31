@@ -1,8 +1,4 @@
-"""The fetch step: a dataset's file, by way of the fetch application.
-
-Marigold downloads no data itself. The fetch application, from the
-standard library, is what reaches the internet.
-"""
+"""Default fetch step: download a dataset through the fetch application."""
 
 import sys
 
@@ -14,12 +10,12 @@ from marigold.evals.application import SetupError
 
 PATH = "/apps/fetch/api/fetch"
 
-# Times a file is asked for, when it stops part way.
+# Attempts for a transfer that is interrupted.
 TRIES = 3
 
 
 def ask(client: httpx.Client, url: str, sha256: str, target: Path) -> None:
-    """Write the file at url to target, whole or not at all."""
+    """Download url to target. Write atomically and retry interrupted transfers."""
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
     print(f"  fetching {url}", file=sys.stderr, flush=True)
@@ -47,8 +43,7 @@ def ask(client: httpx.Client, url: str, sha256: str, target: Path) -> None:
 
 
 def refusal(answer: httpx.Response) -> str:
-    """What to do about an answer that is not the file. The application's
-    own has a detail; any other is the platform's, for want of it."""
+    """Return the error message for a failed fetch request."""
     try:
         body = answer.json()
     except ValueError:

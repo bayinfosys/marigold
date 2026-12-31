@@ -1,14 +1,14 @@
-"""What a loader yields."""
+"""Record types yielded by loaders."""
 
 from dataclasses import dataclass, field
 
 
 @dataclass
 class Row:
-    """One question put to the application, and the answer hoped for.
+    """A test case.
 
-    input holds request fields by name. expected is whatever the
-    dataset's scores compare an output with.
+    input      request fields
+    expected   reference answer, in the form its scores require
     """
 
     id: str
@@ -18,8 +18,7 @@ class Row:
 
 @dataclass
 class Document:
-    """Data the application needs before the first row, such as the texts
-    that a search looks through."""
+    """Data loaded into the application before the first row."""
 
     id: str
     data: dict = field(default_factory=dict)

@@ -227,6 +227,23 @@ answers with `status` and `message`:
 | 504 | the application sent nothing for 30 seconds |
 | 508 | the request has been through four applications already |
 
+### Evaluation results
+
+| Route | Returns | CLI |
+|---|---|---|
+| `GET /apps/<name>/evals` | progress and failures of each evaluation | `application evals status` |
+| `GET /apps/<name>/evals/export?format=csv` | every stored row; `format` is `csv` (default) or `json` | `application evals export` |
+
+```sh
+curl http://localhost:8000/apps/semantic-search/evals
+curl -o rows.csv http://localhost:8000/apps/semantic-search/evals/export
+```
+
+Both routes return 404 when the application is not installed. Export
+also returns 404 when no evaluation is stored. Fields are listed under
+[Evals](evals.md#application-evals-export). Evaluations are started with
+`marigold application evaluate`.
+
 ### Applications as tools
 
 `/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/)

@@ -1,11 +1,7 @@
-# The evals of one application: a container that calls it and exits.
+# Evals container for one application. Runs to completion and exits.
 #
-# Run by `marigold application evaluate`, beside the application's own
-# container and in its compose project. It holds nothing of the
-# application's runtime, so it is the same for every language. The CLI
-# mounts the application's marigold.toml, models.yaml and evals/ at
-# /application, and what the user adds at /added, all
-# read-only.
+# Started by `marigold application evaluate` in the application's compose
+# project. The CLI adds read-only mounts at /application and /added.
 
 services:
   evals:

@@ -1,4 +1,4 @@
-"""The application under evaluation, as a program calls it."""
+"""HTTP client for the application under evaluation."""
 
 import time
 
@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 import httpx
 
-# A model may have to load, or to finish for someone else, first.
+# Retry limits, in seconds. Covers model load and queue time.
 PATIENCE = 1800
 RETRY_EVERY = 3
 BUSY = {429, 503, 504}
@@ -15,17 +15,19 @@ METHODS = ("get", "post", "put", "patch", "delete")
 
 
 class SetupError(Exception):
-    """The evaluation cannot be run as it is written."""
+    """Invalid evaluation configuration or missing prerequisite."""
 
 
 class RequestFailed(Exception):
-    """An answer that says the request failed."""
+    """Error response to a request."""
 
 
 class Application:
-    """call() reaches the application's own API, by the name of an
-    operation. model() reaches a model, for an application that has no
-    API of its own and is its models."""
+    """Client for an application and its models.
+
+    call() invokes an operation of the application's API. model() invokes a
+    model directly, for applications without an API.
+    """
 
     def __init__(self, platform: str, name: str, key: str = "", client: httpx.Client | None = None):
         self.name, self.key = name, key
@@ -34,7 +36,7 @@ class Application:
         self._document: dict | None = None
 
     def request(self, method: str, path: str, **kwargs) -> httpx.Response:
-        """One request, repeated while the answer is that something is busy."""
+        """Send a request. Retry on 429, 503 and 504 for up to PATIENCE seconds."""
         deadline = time.monotonic() + PATIENCE
 
         while True:
@@ -52,7 +54,7 @@ class Application:
 
     @property
     def document(self) -> dict:
-        """The application's OpenAPI document."""
+        """OpenAPI document of the application."""
         if self._document is None:
             try:
                 self._document = self.request("GET", f"{self.base}/openapi.json").json()
@@ -64,9 +66,10 @@ class Application:
         return self._document
 
     def operation(self, name: str) -> tuple[str, str, dict]:
-        """(method, path, operation) for an operation id. FastAPI makes an
-        id of the function's name, the path and the method; the function's
-        name is enough here."""
+        """Return (method, path, operation) for an operation ID.
+
+        Accepts the full ID, or the function name of a FastAPI-generated ID.
+        """
         found, names = [], []
 
         for path, item in self.document.get("paths", {}).items():
@@ -89,7 +92,7 @@ class Application:
         return found[0]
 
     def _parts(self, name: str) -> tuple[str, str, dict[str, str]]:
-        """(method, path, {field: path|query|body}) for an operation."""
+        """Return (method, path, {field: path|query|body}) for an operation."""
         method, path, operation = self.operation(name)
         places = {
             p["name"]: p["in"] for p in operation.get("parameters", []) if p["in"] in ("path", "query")
@@ -105,13 +108,11 @@ class Application:
         return method, path, {**{field: "body" for field in body.get("properties", {})}, **places}
 
     def accepts(self, name: str) -> set[str]:
-        """The fields an operation takes. An API usually ignores a field
-        it does not know, and then every model would score the same."""
+        """Return the field names an operation accepts."""
         return set(self._parts(name)[2])
 
     def call(self, name: str, /, **fields):
-        """Call an operation. Each field goes where the operation takes
-        it: the path, the query or the body."""
+        """Invoke an operation. Fields are mapped to path, query or body."""
         method, path, places = self._parts(name)
 
         if unknown := sorted(set(fields) - set(places)):
@@ -135,12 +136,10 @@ class Application:
     # -- a model by itself --------------------------------------------------
 
     def model(self, type: str, name: str, /, **fields) -> dict:
-        """What a model makes of a request, its usage included.
+        """Invoke a model and return its result, including usage.
 
-        The evaluation's key goes along as the nonce. The platform knows a
-        request by the model's name and the body; with the key, a change
-        of the host's settings is a new request, and an evaluation that
-        was interrupted finds what it had.
+        The run key is sent as the nonce, so stored outputs are reused within a
+        run and recomputed when the key changes.
         """
         if type == "instruct" and "prompt" in fields:
             fields["messages"] = [{"role": "user", "content": fields.pop("prompt")}]

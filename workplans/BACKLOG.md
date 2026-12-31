@@ -170,8 +170,9 @@ Depends: benchmarks
 ## Sending evaluations
 
 - `application evals export --url https://marigold.run` sends the document
-  that `--json` prints. Needs the Slim API and its keys. Nothing is sent
-  without the option
+  that `--json` prints. Requires the Slim API
+- the receiver records the submitter from the API key, the time received
+  and the sha256 of the document. The document carries no user identity
 
 ## Stub models
 

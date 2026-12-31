@@ -1,83 +1,66 @@
 ---
 title: Evals
-description: Scoring an application on data with known answers, with every combination of its models.
+description: Evaluate an application on datasets with reference answers, for every combination of its models.
 nav_order: 4.5
 ---
 
 # Evals
 
-An application is a function of its models and its data. An evaluation
-fixes the data and tries every combination of models: with 3 embedding
-models and 2 rerankers, 6 evaluations of each dataset. The scores say
-which models suit the application on that data, on this host.
+An evaluation runs an application on a dataset with reference answers
+and scores each response. It is repeated for every combination of the
+application's models: 3 embedding models and 2 rerankers give 6 runs per
+dataset.
 
 ```sh
-marigold application start rank-demo
 marigold application evaluate rank-demo
+marigold application evals status rank-demo
+marigold application evals export rank-demo > rows.csv
 ```
 
-```
-animals
+Evaluations run in the `marigold-evals` container and call the
+application at `/apps/<name>/api`. They are independent of the
+application's language and image.
 
-  embedding     reranker     ndcg@10  recall@1  errors  results
-  acme/embed-a  acme/rank-a  1.000    1.000     0/3     02be4d240663
-  acme/embed-a  acme/rank-b  0.587    0.000     0/3     7b77c0dbe2c6
-  acme/embed-b  acme/rank-a  0.544    0.333     0/3     e832898fea2b
-  acme/embed-b  acme/rank-b  0.333    0.000     0/3     02cf2a483661
-```
-
-The best is first, by the first score.
-
-The evaluation runs in a container of its own, from the image
-`marigold-evals`. It calls the application at `/apps/<name>/api`, as any
-other program does, so it is the same for an application in any
-language, and the application's image holds nothing for it. The command
-exits 1 when a row failed, and 0 with a warning for an application
-without evals.
+---
 
 ## Files
 
 ```
 my-application/
-  marigold.toml        [aliases]: the models it takes. [evals]: what is called
-  models.yaml          the models
+  marigold.toml        [aliases] and [evals]
+  models.yaml          models
   evals/
-    data.toml          the datasets
-    evaluate.py        optional: steps of your own
+    data.toml          datasets
+    evaluate.py        step overrides; optional
 ```
 
 ### marigold.toml
 
 ```toml
 [aliases]
-embedding = "acme/embed-a"      # a model, or a model type
+embedding = "acme/embed-a"      # model, model type, or type/name
 reranker = "text-similarity"
 
 [evals]
-operation = "search"            # the operation that takes a row
-output = "items.id"             # where the output is in its answer
-```
+operation = "search"
+output = "items.id"
 
-An [alias](building.md#aliases) is a model the application takes as a
-parameter. It is tried with every model of its type in `models.yaml`,
-or on the platform when `models.yaml` has none of that type. To try
-others, list them:
-
-```toml
 [evals.aliases]
 embedding = ["acme/embed-a", "acme/embed-b"]
 ```
 
-The operation takes the model in a field with the alias's name. An
-operation without that field is refused: it would use one model
-throughout, and every combination would score the same.
+| Key | Description |
+|---|---|
+| `operation` | API operation that accepts a row |
+| `output` | path of the output in the response. `items.id` selects the `id` of every item; `choices.0.content` selects the content of the first choice |
+| `aliases` | models to evaluate for each [alias](building.md#aliases). Default: every model of the alias's type in `models.yaml`, or on the platform when `models.yaml` has none |
+| `image` | replacement for the `marigold-evals` image |
 
-`output` is a path into the answer. `items.id` is the `id` of every
-item, and `choices.0.content` the content of the first choice.
+The operation must have a field with the name of each alias.
 
-An application with no API of its own is its models, and rows go
-straight to them. It needs no `[evals]`, and no aliases while its models
-are all of one type.
+An application without an API is evaluated by calling its models
+directly. `[evals]` is not required. `[aliases]` is required when its
+models have several types.
 
 ### data.toml
 
@@ -86,161 +69,233 @@ are all of one type.
 format = "csv"
 path = "capitals.csv"
 licence = "CC0-1.0"
-description = "Capital cities, written by hand"
+description = "Capital cities"
 expected = "answer"
 score = ["contains"]
 ```
 
-| Key | Meaning |
+| Key | Description |
 |---|---|
 | `format` | `csv` or `beir` |
-| `path` | a file or folder, relative to this file |
-| `url` | an `https://` address, in place of `path`. The file is fetched once, and kept |
-| `sha256` | of the file, as `sha256sum` gives it. Needed with `url` |
-| `licence`, `description` | for people |
-| `notes` | for people: who made the data, and where its home is, so that it can be found when `url` stops working |
-| `score` | the scores, the most important first |
-| `expected` | csv: the column with the answer |
-| `fields` | csv: which column fills which field, as `{ prompt = "Question" }`. Without it, columns have the names of the fields |
-| `split` | beir: the judgements to use; `test` unless given |
-| `operation`, `output` | in place of those under `[evals]` |
+| `path` | file or folder, relative to `data.toml` |
+| `url` | `https://` address, as an alternative to `path` |
+| `sha256` | checksum of the file. Required with `url` |
+| `licence`, `description` | dataset metadata |
+| `notes` | source and author. Shown when `url` fails |
+| `score` | scores; the first sorts the result table |
+| `expected` | csv: column with the reference answer |
+| `fields` | csv: `{ field = "Column" }`. Default: columns map to fields of the same name |
+| `split` | beir: judgement split. Default: `test` |
+| `operation`, `output` | overrides of the `[evals]` values |
 
-**csv** has a header line. A column called `id` names the rows. A row
-that goes straight to an `instruct` model has a `prompt`, or `messages`.
+**csv** requires a header line. An `id` column identifies rows. Rows
+sent to an `instruct` model require `prompt` or `messages`.
 
-**beir** is the layout of the BEIR retrieval benchmark, as a folder or a
-zip: `corpus.jsonl`, `queries.jsonl` and `qrels/test.tsv`. The
-application needs the documents before the first query, so it defines
-`prepare`, below.
+**beir** is a folder or zip with `corpus.jsonl`, `queries.jsonl` and
+`qrels/test.tsv`. The application must define
+[`prepare`](#step-overrides) to load the documents.
 
-| Score | Is 1 when |
+### Scores
+
+| Score | Description |
 |---|---|
-| `exact` | the texts are the same, apart from case and spacing |
-| `contains` | the expected text is in the output |
-| `number` | the numbers are equal |
-| `ndcg@10` | the most relevant items come first, in order |
-| `recall@10` | all relevant items are in the first 10 |
-| `precision@10` | the first 10 are all relevant |
-| `mrr@10` | the first item is relevant |
+| `exact` | text match, ignoring case and whitespace |
+| `contains` | output contains the reference text |
+| `number` | numeric equality |
+| `ndcg@k` | normalised discounted cumulative gain at k |
+| `recall@k` | proportion of relevant items in the first k |
+| `precision@k` | proportion of the first k items that are relevant |
+| `mrr@k` | reciprocal rank of the first relevant item |
 
-The last four compare a list of ids with judged ids, for any number in
-place of 10.
+Values range from 0 to 1. Failed rows score 0.
 
-## Options
+---
 
-| Option | Does |
+## application evaluate
+
+```
+marigold application evaluate [options] <name>
+```
+
+| Option | Description |
 |---|---|
-| `--dataset NAME` | only this dataset |
-| `--alias ALIAS=VALUE` | try this as the alias, in place of what the application tries. A value is a model on the platform, or a model type for all of them. Other aliases keep theirs |
-| `--limit N` | only the first N rows |
-| `--add-data FILE` | datasets from a `data.toml` of your own |
-| `--add-models FILE` | models from a `models.yaml` of your own |
+| `--dataset NAME` | dataset to run; repeatable |
+| `--alias ALIAS=VALUE` | model, or model type, for an alias; repeatable |
+| `--limit N` | submit the first N rows. All documents are loaded |
+| `--add-data FILE` | additional `data.toml`; repeatable |
+| `--add-models FILE` | additional `models.yaml`; repeatable |
 
-An installed application is read-only. Your own files are added to its
-files, and an entry of yours with the same name takes the place of the
-application's. A model that is on the platform already needs no file:
-`--alias embedding=acme/embed-c`. Added models are downloaded like any
-others:
+Added datasets and models take precedence over the application's entries
+of the same name. Models that are not in the cache are skipped. To
+download added models:
 
 ```sh
 marigold cache populate rank-demo --add-models mine.yaml
-marigold application evaluate rank-demo --add-models mine.yaml
 ```
 
-A model that is not in the cache is skipped, and named.
+Output is one table per dataset, sorted by the first score:
 
-## Progress and problems
+```
+animals
 
-```sh
+  embedding     reranker     ndcg@10  recall@1  errors  results
+  acme/embed-a  acme/rank-a  1.000    1.000     0/3     02be4d240663
+  acme/embed-a  acme/rank-b  0.587    0.000     0/3     7b77c0dbe2c6
+```
+
+| Exit status | Meaning |
+|---|---|
+| 0 | every row succeeded, or the application has no evals |
+| 1 | a row failed, or the evaluation could not run |
+
+Requirements: a running worker and, for an application with an API, a
+running application.
+
+---
+
+## application evals status
+
+```
 marigold application evals status <name>
 ```
 
-lists every evaluation of the application that is stored: its state, how
-many rows have an answer, and how many of those failed.
+Prints progress, failures and suggested commands for investigation.
+Reads stored files. Available during an evaluation and while the
+platform is stopped.
 
-| State | Means |
-|---|---|
-| `not started` | planned by an evaluation that has not come to it |
-| `running` | being computed, with the step it is at: `fetching`, `preparing` or `answering` |
-| `stopped` | interrupted, or ended by a problem. The next evaluation continues it |
-| `failed` | every row was tried, and some gave an error. The next evaluation tries those again |
-| `finished` | every row has an answer |
+```
+  run           dataset  models             state     rows   failed
+  6dd75acc8917  c        model=acme/clever  failed    40/40  3
 
-Below the list are the errors with the number of rows that have each,
-and what the platform says: the workers that are running, the model each
-holds, and the models that failed to load. The command works while an
-evaluation runs, and with the platform stopped.
+6dd75acc8917
+  3 row(s): RequestFailed: out of memory
 
-## Export
+worker w1: acme/clever (instruct), last report 4 s ago
 
-```sh
-marigold application evals export <name> > rows.csv
-marigold application evals export <name> --json > evals.json
+suggested commands
+  marigold application logs quiz      application errors for failed rows
+  marigold application evaluate quiz  resume unfinished runs, retry failed rows
 ```
 
-gives every row that is stored, of unfinished evaluations too. The CSV
-has a line for each row: `run`, `state`, `finished_at`, `dataset`,
-`limit`, `id`, `expected`, `output`, `seconds` and `error`, with
-`models.<alias>`, `input.<field>` and `scores.<name>`. Lists and objects
-in it are JSON.
+### States
 
-The JSON is one document, `{"application": ..., "runs": [...]}`. Each run
-also has its host, the models' types and the dataset's sha256 and
-licence, and holds its rows.
+| State | Meaning |
+|---|---|
+| `not started` | planned |
+| `running` | active. Stages: `fetching`, `preparing`, `answering` |
+| `stopped` | interrupted, or ended by an error. Resumed by the next evaluation |
+| `failed` | complete, with failed rows. Failed rows are retried by the next evaluation |
+| `finished` | complete, without failed rows |
 
-## Results
+---
 
-Results are in the cache, at `data/applications/<name>/evals/`. In it,
-`<key>/rows.jsonl` has each row's input, output, scores, time, usage and
-error, and `<key>/run.json` the summary, the host, the models and the
-time. `<key>/state.json` takes its place until every row has an answer.
-`summary.csv` is the table of the last command, and `data/` holds the
-files that were fetched.
+## application evals export
 
-The key is a hash of what the result depends on:
+```
+marigold application evals export [--json] <name>
+```
 
-- the host, as `GET /status/system` gives it: the hardware and libraries
-  of the workers that are running, the marigold version, and `[models]`
-  in marigold-host.toml
-- the application's [digest](manifests.md)
-- the dataset, by its sha256
-- the models, as the platform's catalogue has them
+Writes every stored row to standard output, including rows of unfinished
+runs.
 
-While none of them changes, the result is read and nothing is computed.
-A new driver, a new release of marigold or a changed setting gives a new
-key, so scores before and after can be compared. An evaluation that was
-interrupted continues where it stopped, and rows that failed are tried
-again. To compute a result again, delete its folder. An evaluation that
-another command is running is refused.
+CSV columns: `run`, `state`, `finished_at`, `dataset`, `limit`,
+`models.<alias>`, `id`, `input.<field>`, `scores.<score>`, `expected`,
+`output`, `seconds`, `error`. Lists and objects are encoded as JSON.
 
-Limits:
+### JSON document
 
-- A model's own stored outputs outlive a change on the host when an
-  application asks for them, since the platform knows a request by the
-  model's name and the body. Rows that go straight to a model carry the
-  key as their `nonce`, and are computed again.
-- A model's usage is recorded for rows that go straight to it. An
-  application may call any number of models, so its usage is unknown.
-- A worker that stopped is reported for up to 3 minutes, and counts as
-  running until then.
+The JSON export is one document:
 
-## Steps of your own
+| Field | Content |
+|---|---|
+| `schema` | document version, `marigold-evals/1` |
+| `exported_at` | time of export, UTC |
+| `application` | application name |
+| `runs[]` | one entry per evaluation |
 
-An evaluation has six steps, and `evals/evaluate.py` replaces any of
-them by defining a function of its name:
+Fields of a run. Null fields are omitted.
 
-| Step | Does | By default |
+| Field | Content |
+|---|---|
+| `key` | run identifier |
+| `state` | see [States](#states) |
+| `started_at`, `finished_at` | UTC. Absent from results stored by marigold 0.9.3 |
+| `application_digest` | digest of the application's files |
+| `dataset` | name, sha256, url, licence, description, notes, format, split, limit |
+| `models` | `{alias: {type, name}}` |
+| `request` | `operation` and `output_path`, when set in `[evals]` |
+| `host` | marigold version, model settings, worker hardware and libraries |
+| `problem` | error that ended the run |
+| `summary` | row count, error count, mean scores, timings |
+| `rows[]` | one entry per row |
+
+Fields of a row. Every row has every field.
+
+| Field | Content |
+|---|---|
+| `id` | row identifier in the dataset |
+| `input` | request fields |
+| `expected` | reference answer. beir: `{document id: relevance}` |
+| `output` | response, or the part selected by `output_path` |
+| `scores` | `{score: value}` |
+| `seconds` | response time |
+| `usage` | model usage. Null when the application calls the model |
+| `error` | error message. Null on success |
+
+The document contains the rows' inputs and outputs. The exporter adds no
+user name or host name.
+
+---
+
+## Storage
+
+Results are stored in the cache under `data/applications/<name>/evals/`.
+
+| File | Content |
+|---|---|
+| `<key>/rows.jsonl` | one record per row |
+| `<key>/state.json` | configuration and progress of an unfinished run |
+| `<key>/run.json` | configuration and summary of a finished run |
+| `data/<sha256>` | fetched dataset files |
+| `summary.csv` | tables of the last evaluation |
+
+The run key is a hash of:
+
+- the host: worker hardware and libraries, marigold version and
+  `[models]` settings, from `GET /status/system`
+- the application [digest](manifests.md)
+- the dataset sha256, scores and limit
+- the models' catalogue entries
+
+A finished run is read from storage while its key is unchanged. To
+recompute it, delete its folder. Concurrent evaluations of one run are
+rejected.
+
+Limitations:
+
+- Model outputs requested by an application are cached by model name and
+  request body. They are reused after a change to the host.
+- Model usage is recorded for direct model calls only.
+- A stopped worker remains in `/status/system` for up to 3 minutes.
+
+---
+
+## Step overrides
+
+A function in `evals/evaluate.py` overrides the step of the same name.
+
+| Step | Purpose | Default |
 |---|---|---|
-| `fetch` | puts a dataset's file at `target` and returns the path | asks the `fetch` application for its `url` |
-| `load` | yields the dataset's `Row`s and `Document`s | reads `format` |
-| `prepare` | gives the application the documents | refuses a dataset that has any |
-| `submit` | sends one row to the application and returns the answer | calls `operation` with the row's fields and the models |
-| `score` | returns `{name: number}` for one output | the scores in `data.toml` |
-| `log` | sees each row's record | nothing |
+| `fetch` | store the dataset file at `target` and return its path | request `url` from the `fetch` application |
+| `load` | yield `Row` and `Document` records | read `format` |
+| `prepare` | load documents into the application | reject datasets with documents |
+| `submit` | send a row and return the response | call `operation` |
+| `score` | return `{name: number}` for an output | `score` in `data.toml` |
+| `log` | receive each row's record | none |
 
-As with pytest's fixtures, a function takes what it names as
-parameters, from `target`, `dataset`, `models`, `application`, `key`,
-`documents`, `prepared`, `row`, `output` and `record`.
+Arguments are injected by parameter name: `target`, `dataset`, `models`,
+`application`, `key`, `case`, `documents`, `prepared`, `row`, `output`,
+`record`.
 
 ```python
 def prepare(documents, models, application, key):
@@ -253,11 +308,10 @@ def prepare(documents, models, application, key):
     application.call("delete_collection", collection=name)
 ```
 
-`application.call` takes an operation's name and its fields, and places
-each in the path, the query or the body. What follows `yield` runs when
-the rows are done, and when the evaluation is interrupted.
+`application.call` maps fields to the operation's path, query or body.
+Code after `yield` runs after the last row, and on interruption.
 
-A loader for another format:
+A custom loader:
 
 ```python
 from marigold.evals import Row
@@ -268,45 +322,45 @@ def load(dataset):
         yield Row(str(number), {"prompt": question}, answer)
 ```
 
-`evaluate.py` can import what is beside it, `marigold.evals`, `httpx`
-and the rest of the [image](#the-image).
+Available imports: modules in `evals/`, `marigold.evals`, and the
+packages of the [image](#image).
 
-## Data from a url
+---
 
-Marigold downloads no data itself. A dataset with a `url` is fetched by
-the [`fetch`](https://stdlib.marigold.run/) application, which has to be
-running:
+## Datasets with a url
+
+The [`fetch`](https://stdlib.marigold.run/) application downloads the
+file. It must be running:
 
 ```sh
 marigold application install fetch
 marigold application start fetch
 ```
 
-The file is asked for when its first row is needed, checked against
-`sha256`, and kept in the results folder as `data/<sha256>`. Later
-evaluations use the kept file, and do not need `fetch`.
+The file is verified against `sha256` and stored as `data/<sha256>`.
+Later evaluations use the stored file.
 
-A dataset has one `url`. When it stops working, the message has the
-dataset's `description` and `notes`. The same file from anywhere else may
-be put in that folder by hand, under the same name. A copy that was
-packed again has another sha256, and is given with `--add-data`.
+If the address fails, obtain the file from another source and save it
+under that name. A repackaged copy has a different sha256; supply it with
+`--add-data`.
 
-## The image
+---
 
-`marigold-evals` has Python, `marigold.evals` and what the platform's API
-image is built on: `httpx`, `pydantic`, `pyyaml`, `pillow` and
-`psycopg2`. It has no PyTorch. It is given, read-only:
+## Image
 
-| Path | Holds |
-|---|---|
-| `/application` | the application's `marigold.toml`, `models.yaml` and `evals/`, and none of its code |
-| `/added` | the files named by `--add-data`, with their folder, and `--add-models` |
+`marigold-evals` contains Python, `marigold.evals`, `httpx`, `pydantic`,
+`pyyaml`, `pillow` and `psycopg2`.
 
-`/results` is the results folder, and the one place it can write, beside
-`/tmp`. The limits are those of `[resources.executor]` in
-marigold-host.toml.
+| Path | Content | Access |
+|---|---|---|
+| `/application` | `marigold.toml`, `models.yaml`, `evals/` | read-only |
+| `/added` | `--add-data` and `--add-models` files | read-only |
+| `/results` | results folder | read-write |
+| `/tmp` | temporary files | read-write |
 
-An `evaluate.py` that needs a library builds on it:
+Resource limits are set by `[resources.executor]` in marigold-host.toml.
+
+To add a library, derive an image and set `[evals].image`:
 
 ```dockerfile
 FROM ghcr.io/bayinfosys/marigold-evals:latest
@@ -318,9 +372,12 @@ RUN pip install --no-cache-dir rouge-score
 image = "my-evals"
 ```
 
-As with `[execution].image`, a tag is used as written, and an image
-without one gets the platform's.
+An image without a tag uses the platform's tag. To build from source:
+`make build/evals`.
 
-From a clone, `make build/evals` builds it. The container is started with
-`MARIGOLD_API_BASE`, `MARIGOLD_APPLICATION_NAME` and
-`MARIGOLD_APPLICATION_DIGEST`, and its arguments are the options above.
+---
+
+## See also
+
+- [API: evaluation results](api.md#evaluation-results)
+- [Building applications](building.md)

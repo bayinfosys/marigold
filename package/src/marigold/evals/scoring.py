@@ -1,8 +1,8 @@
-"""Scores: named functions of an output and the expected answer.
+"""Score functions.
 
-Each returns a number, 1 at best and 0 at worst, which is averaged over
-the rows. Those of a ranking take the best k, written as in ndcg@10.
-To add one, write a function and list it in SCORES or RANKING_SCORES.
+A score takes an output and a reference answer and returns a number from
+0 to 1. Ranking scores take a cut-off, as in ndcg@10. Register new
+functions in SCORES or RANKING_SCORES.
 """
 
 import math
@@ -15,17 +15,17 @@ def _text(value) -> str:
 
 
 def exact(output, expected) -> float:
-    """The texts are the same, apart from case and spacing."""
+    """1 if the texts match, ignoring case and whitespace."""
     return float(_text(output) == _text(expected))
 
 
 def contains(output, expected) -> float:
-    """The expected text is somewhere in the output."""
+    """1 if the output contains the reference text."""
     return float(_text(expected) in _text(output))
 
 
 def number(output, expected) -> float:
-    """The numbers are equal, to one part in a million."""
+    """1 if the numbers are equal within 1e-6, relative."""
     try:
         return float(math.isclose(float(output), float(expected), rel_tol=1e-6, abs_tol=1e-9))
     except (TypeError, ValueError):
@@ -37,7 +37,7 @@ def _relevant(expected: dict) -> dict:
 
 
 def ndcg(output: list, expected: dict, k: int) -> float:
-    """1 when the most relevant items come first."""
+    """Normalised discounted cumulative gain at k."""
     relevant = _relevant(expected)
     gain = sum(relevant.get(id, 0) / math.log2(place + 2) for place, id in enumerate(output[:k]))
     best = sorted(relevant.values(), reverse=True)[:k]
@@ -46,18 +46,18 @@ def ndcg(output: list, expected: dict, k: int) -> float:
 
 
 def recall(output: list, expected: dict, k: int) -> float:
-    """The share of the relevant items that are in the first k."""
+    """Proportion of relevant items in the first k."""
     relevant = _relevant(expected)
     return len(relevant.keys() & set(output[:k])) / len(relevant) if relevant else 0.0
 
 
 def precision(output: list, expected: dict, k: int) -> float:
-    """The share of the first k that is relevant."""
+    """Proportion of the first k items that are relevant."""
     return len(_relevant(expected).keys() & set(output[:k])) / k
 
 
 def mrr(output: list, expected: dict, k: int) -> float:
-    """1 over the place of the first relevant item."""
+    """Reciprocal rank of the first relevant item."""
     relevant = _relevant(expected)
     return next((1 / place for place, id in enumerate(output[:k], 1) if id in relevant), 0.0)
 
@@ -67,7 +67,7 @@ RANKING_SCORES = {"ndcg": ndcg, "recall": recall, "precision": precision, "mrr":
 
 
 def find_score(name: str) -> Callable:
-    """The function for a name such as "contains" or "ndcg@10"."""
+    """Return the function for a score name, for example "contains" or "ndcg@10"."""
     if name in SCORES:
         return SCORES[name]
 

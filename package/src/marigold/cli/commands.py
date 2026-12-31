@@ -513,8 +513,7 @@ def _existing_file(name: str) -> Path:
 
 
 def _check_running(application_dir: Path, installed_name: str):
-    """The platform serves the installed application, so that has to be
-    the one whose evals are run."""
+    """Raise unless the folder matches the installed application."""
     record = applications.load_installed().get(installed_name)
 
     if record is None:
@@ -528,12 +527,10 @@ def _check_running(application_dir: Path, installed_name: str):
 
 
 def _evals_run(application_dir: Path, config: dict, args) -> tuple[list[str], list[str]]:
-    """(mounts, options) for the evals container.
+    """Return (mounts, options) for the evals container.
 
-    It sees what declares the application, its evals, and the files the
-    user adds, all read-only. Its options are the command's own, with
-    each file as it is named inside. A data.toml comes with its folder,
-    since the paths in it are relative to that.
+    Mounts are read-only. Files from --add-data are mounted with their
+    folder, since their paths are relative to it.
     """
     shown = [application_dir / "marigold.toml", application_dir / "evals"]
 
@@ -566,10 +563,9 @@ def _evals_results(config: dict, name: str) -> Path:
 
 
 def cmd_application_evaluate(args):
-    """Run an application's evals: launch their container, and no more.
+    """Run the evals container and return its exit status.
 
-    marigold.evals does the work, inside it. The application has to be
-    running, unless it has no API of its own.
+    The application must be running, unless it has no API.
     """
     application_dir, config, env = _application(args.target)
     name = env["MARIGOLD_APPLICATION_NAME"]
@@ -600,43 +596,66 @@ def cmd_application_evaluate(args):
 
 
 def cmd_evals_status(args):
-    """How far each evaluation has come, what failed in it, and what the
-    platform says that would explain it."""
+    """Print the progress, failures and suggested commands for investigation."""
     _, config, env = _application(args.target)
     name = env["MARIGOLD_APPLICATION_NAME"]
-    runs = results.read_runs(_evals_results(config, name))
+    runs = [results.as_status(run) for run in results.read_runs(_evals_results(config, name))]
 
     if not runs:
-        print(f"'{name}' has not been evaluated: marigold application evaluate {name}")
+        print(f"no stored evaluations for '{name}'")
 
     else:
         lines = [["run", "dataset", "models", "state", "rows", "failed"]]
 
         for run in runs:
-            stage = run.case.get("stage")
+            state = run["state"]
+            if run["stage"]:
+                state += f" ({run['stage']}"
+                state += f", {_since(run['stage_at'])})" if state.startswith(results.RUNNING) else ")"
+
             lines.append([
-                run.key[:12],
-                run.case.get("dataset", {}).get("name", "?"),
-                " ".join(f"{alias}={model}" for alias, model in run.case.get("models", {}).items()) or "-",
-                run.state + (f", {stage} for {_since(run.case['stage_at'])}" if run.state == results.RUNNING and stage
-                             else f" while {stage}" if run.state == results.STOPPED and stage else ""),
-                f"{len(run.rows)}/{run.total or '?'}",
-                str(run.failed),
+                run["key"][:12],
+                run["dataset"] or "?",
+                " ".join(f"{alias}={model}" for alias, model in run["models"].items()) or "-",
+                state,
+                f"{run['rows']}/{run['total'] or '?'}",
+                str(run["failed"]),
             ])
 
         _print_table(lines)
 
     for run in runs:
-        problems = [f"{count} row(s): {message}" for message, count in run.errors.most_common(5)]
-        if run.case.get("problem"):
-            problems.insert(0, run.case["problem"])
+        problems = [run["problem"]] if run["problem"] else []
+        problems += [f"{error['rows']} row(s): {error['message']}" for error in run["errors"]]
+
         if problems:
-            print(f"\n{run.key[:12]}")
+            print(f"\n{run['key'][:12]}")
             print("\n".join(f"  {line}" for problem in problems for line in problem.splitlines()))
 
     print()
-    _print_platform(load_host_config().api_url())
+    suggestions = _evals_suggestions(name, runs) | _print_platform(load_host_config().api_url(), runs)
+
+    if suggestions:
+        print("\nsuggested commands")
+        _print_table([[command, reason] for command, reason in suggestions.items()])
+
     sys.exit(0)
+
+
+def _evals_suggestions(name: str, runs: list[dict]) -> dict[str, str]:
+    """Return {command: reason} for the state of the runs."""
+    states = {run["state"] for run in runs}
+    suggestions = {}
+
+    if any(run["failed"] for run in runs):
+        suggestions[f"marigold application logs {name}"] = "application errors for failed rows"
+
+    if not runs:
+        suggestions[f"marigold application evaluate {name}"] = "run the evaluations"
+    elif results.RUNNING not in states and states != {results.FINISHED}:
+        suggestions[f"marigold application evaluate {name}"] = "resume unfinished runs, retry failed rows"
+
+    return suggestions
 
 
 def _since(when: str) -> str:
@@ -650,29 +669,45 @@ def _print_table(lines: list[list[str]]) -> None:
         print("  " + "  ".join(value.ljust(width) for value, width in zip(line, widths)).rstrip())
 
 
-def _print_platform(base: str) -> None:
-    """What would keep an evaluation from its answers."""
+def _print_platform(base: str, runs: list[dict]) -> dict[str, str]:
+    """Print worker and model state. Return {command: reason} for faults."""
     try:
         workers, models = _api_get(base, "/status/workers"), _api_get(base, "/models")
     except httpx.HTTPError as e:
-        print(f"platform: no answer at {base} ({e})")
-        return
+        print(f"platform: no response from {base} ({e})")
+        return {"marigold platform status": "container state"}
+
+    suggestions = {}
 
     if not workers:
-        print("platform: no worker is running: marigold platform status")
+        print("worker: none running")
+        suggestions["marigold platform status"] = "container state"
+        suggestions["marigold platform logs worker"] = "worker errors"
 
     for worker in workers:
         model = worker["model"]
-        holds = f"holds {model['name']} ({model['type']})" if model else "holds no model"
-        print(f"worker {worker['worker_id']}: {holds}, seen {_since(worker['seen_at'])} ago")
+        held = f"{model['name']} ({model['type']})" if model else "no model loaded"
+        print(f"worker {worker['worker_id']}: {held}, last report {_since(worker['seen_at'])} ago")
+
+    # A run waits while every worker holds a model that it does not use.
+    needed = {model for run in runs if run["state"] == results.RUNNING for model in run["models"].values()}
+    loaded = {worker["model"]["name"] for worker in workers if worker["model"]}
+
+    if needed and loaded and not needed & loaded:
+        print(f"running evaluation is waiting for: {', '.join(sorted(needed))}")
+        suggestions["marigold platform logs worker"] = "model loads and queue activity"
 
     for model in models:
         if model["failed_reason"]:
-            print(f"model {model['name']} ({model['type']}) failed to load: {model['failed_reason']}")
+            print(f"model {model['name']} ({model['type']}): load failed: {model['failed_reason']}")
+            suggestions[f"marigold models inspect {model['name']}"] = "settings, last load and events"
+            suggestions["marigold platform logs worker"] = "model load errors"
+
+    return suggestions
 
 
 def cmd_evals_export(args):
-    """Every row of every stored evaluation, on standard output."""
+    """Print every stored row as CSV or JSON."""
     _, config, env = _application(args.target)
     name = env["MARIGOLD_APPLICATION_NAME"]
     runs = results.read_runs(_evals_results(config, name))

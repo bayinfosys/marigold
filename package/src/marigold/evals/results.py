@@ -1,13 +1,13 @@
-"""What is stored of an application's evaluations, for a reader.
+"""Read and export stored evaluation results.
 
-Each case has a folder named by its key:
+Files in each run's folder:
 
-    rows.jsonl   a line for each row that was answered
-    state.json   how far it has come, until every row is answered
-    run.json     the case and its summary, once every row is answered
+    rows.jsonl   one record per row
+    state.json   configuration and progress of an unfinished run
+    run.json     configuration and summary of a finished run
 
-The runner writes them in the container, and the CLI reads them on the
-host. Nothing here needs the platform.
+Used by the CLI on the host and by the API. Requires no running
+platform.
 """
 
 import csv
@@ -17,14 +17,20 @@ import os
 
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
 
-# A case is one of these. The runner holds a case's folder while it runs
-# it, so one that is unfinished and not held was stopped. FAILED went
-# through every row, and some gave an error: they are tried again by the
-# next evaluation.
+# Run states. An unfinished run that is not locked was interrupted.
+# FAILED: every row was attempted and at least one returned an error.
 FINISHED, FAILED, RUNNING, STOPPED, WAITING = "finished", "failed", "running", "stopped", "not started"
+
+
+# Distinct error messages reported for a run.
+MAX_ERRORS = 5
+
+# Version of the export document.
+SCHEMA = "marigold-evals/1"
 
 
 @dataclass
@@ -44,12 +50,12 @@ class Run:
 
     @property
     def errors(self) -> Counter:
-        """{message: how many rows have it}"""
+        """Number of rows for each distinct error message."""
         return Counter(row["error"] for row in self.rows if row["error"] is not None)
 
 
 def held(folder: Path) -> bool:
-    """Whether an evaluation is running this case now."""
+    """Return True if the run is locked by an active evaluation."""
     handle = os.open(folder, os.O_RDONLY)
 
     try:
@@ -69,7 +75,7 @@ def read_rows(path: Path) -> list[dict]:
             try:
                 rows.append(json.loads(line))
             except ValueError:
-                pass            # the line being written now, or when it stopped
+                pass            # incomplete last line
     return rows
 
 
@@ -90,7 +96,7 @@ def read_run(folder: Path) -> Run | None:
 
 
 def read_runs(results: Path) -> list[Run]:
-    """Every case in an application's results folder, the oldest first."""
+    """Return the runs in a results folder, ordered by start time."""
     if not results.is_dir():
         return []
 
@@ -103,19 +109,71 @@ def read_runs(results: Path) -> list[Run]:
 # Export
 # ---------------------------------------------------------------------------
 
-def as_document(application: str, runs: list[Run]) -> dict:
-    """Everything that is stored, with each run's rows in it."""
+def as_status(run: Run) -> dict:
+    """Return the progress and failures of one run."""
+    case = run.case
+
     return {
+        "key": run.key,
+        "state": run.state,
+        "stage": case.get("stage") if run.state in (RUNNING, STOPPED) else None,
+        "stage_at": case.get("stage_at"),
+        "started_at": case.get("started_at"),
+        "finished_at": case.get("finished_at"),
+        "dataset": case.get("dataset", {}).get("name"),
+        "limit": case.get("dataset", {}).get("limit"),
+        "models": case.get("models", {}),
+        "rows": len(run.rows),
+        "total": run.total,
+        "failed": run.failed,
+        "errors": [{"message": message, "rows": rows} for message, rows in run.errors.most_common(MAX_ERRORS)],
+        "problem": case.get("problem"),
+    }
+
+
+def present(value):
+    """Remove null fields from nested dictionaries."""
+    if isinstance(value, dict):
+        return {key: present(item) for key, item in value.items() if item is not None}
+    return value
+
+
+def as_run(run: Run) -> dict:
+    """Return one run as an export record, rows included."""
+    case = run.case
+    dataset = case.get("dataset", {})
+    models, types = case.get("models", {}), case.get("types", {})
+    request = present({"operation": case.get("operation"), "output_path": case.get("output")})
+
+    return {
+        **present({
+            "key": run.key,
+            "state": run.state,
+            "started_at": case.get("started_at"),
+            "finished_at": case.get("finished_at"),
+            "application_digest": case.get("application"),
+            "dataset": {
+                key: dataset.get(key) for key in (
+                    "name", "sha256", "url", "licence", "description", "notes", "format", "split", "limit",
+                )
+            },
+            "models": {alias: {"type": types.get(alias), "name": name} for alias, name in models.items()},
+            "request": request or None,
+            "host": case.get("host"),
+            "problem": case.get("problem"),
+            "summary": case.get("summary"),
+        }),
+        "rows": run.rows,
+    }
+
+
+def as_document(application: str, runs: list[Run]) -> dict:
+    """Return the export document. SCHEMA changes with its structure."""
+    return {
+        "schema": SCHEMA,
+        "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "application": application,
-        "runs": [
-            {
-                **run.case, "key": run.key, "state": run.state,
-                # Where the file was in the container says nothing elsewhere.
-                "dataset": {k: v for k, v in run.case.get("dataset", {}).items() if k != "path"},
-                "rows": run.rows,
-            }
-            for run in runs
-        ],
+        "runs": [as_run(run) for run in runs],
     }
 
 
@@ -124,9 +182,10 @@ def as_cell(value) -> object:
 
 
 def write_csv(runs: list[Run], file: TextIO) -> None:
-    """A line for each row. A column with a dot in its name is a part of
-    the JSON field before the dot, so that an alias, an input and a score
-    of one name stay apart."""
+    """Write one line per row.
+
+    Columns of nested fields are prefixed: models., input., scores.
+    """
     parts: dict[str, list[str]] = {"models": [], "input": [], "scores": []}
     lines = []
 

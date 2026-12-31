@@ -1,9 +1,6 @@
-"""Plan an evaluation: which data, which models, and what identifies each
-combination.
+"""Evaluation planning: datasets, model combinations and run keys.
 
-An application is a function of its models and its data. An evaluation
-fixes the data and tries every combination of the models, one case for
-each. run.py carries the cases out.
+One run is planned for each dataset and combination of models.
 """
 
 import hashlib
@@ -20,13 +17,12 @@ from marigold.core.aliases import Key, EvalsSection, initial, matching, parse
 from marigold.core.catalogue import load_catalogue_from_yaml
 from marigold.evals.application import SetupError
 
-# Where an answer has the text that is compared, for a model called by
-# itself. For any other type a dataset or [evals] names it.
+# Default output path by model type, for models invoked directly.
 MODEL_OUTPUT = {"instruct": "choices.0.content"}
 
 
 class Dataset(BaseModel):
-    """One entry in a data.toml."""
+    """An entry in data.toml."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -60,8 +56,7 @@ class Dataset(BaseModel):
 
 
 def read_datasets(path: Path) -> dict[str, tuple[Dataset, Path]]:
-    """{name: (dataset, folder)} from a data.toml. A path in it is
-    relative to the folder it is in."""
+    """Return {name: (dataset, folder)} from a data.toml. Paths are relative to folder."""
     try:
         entries = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
@@ -84,8 +79,7 @@ def read_datasets(path: Path) -> dict[str, tuple[Dataset, Path]]:
 
 
 def all_datasets(own: Path, added: list[Path], only: list[str]) -> dict[str, tuple[Dataset, Path]]:
-    """The application's datasets and those added, which replace any of
-    the same name."""
+    """Merge the application's datasets with added ones. Added entries take precedence."""
     datasets = read_datasets(own) if own.exists() else {}
 
     for path in added:
@@ -101,8 +95,11 @@ def all_datasets(own: Path, added: list[Path], only: list[str]) -> dict[str, tup
 
 
 def identify(name: str, dataset: Dataset, folder: Path) -> tuple[Path | None, str]:
-    """(where the data is, its sha256). A dataset with a url is known by
-    the sha256 it declares, and is not fetched for this."""
+    """Return (path, sha256) for a dataset.
+
+    path is None for a dataset with a url. Its declared sha256 is used
+    without fetching the file.
+    """
     if dataset.url:
         if not dataset.sha256:
             raise SetupError(
@@ -124,7 +121,7 @@ def identify(name: str, dataset: Dataset, folder: Path) -> tuple[Path | None, st
 
 
 def sha256_of(path: Path) -> str:
-    """Of a file's bytes; of a folder, of its files' names and hashes."""
+    """Return the sha256 of a file, or of a folder's file names and hashes."""
     if path.is_file():
         with open(path, "rb") as f:
             return hashlib.file_digest(f, "sha256").hexdigest()
@@ -141,7 +138,7 @@ def sha256_of(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 def declared_models(paths: list[Path]) -> list[Key]:
-    """(type, name) of each model in models.yaml files, in their order."""
+    """Return (type, name) for each model in models.yaml files, in file order."""
     items = load_catalogue_from_yaml([str(path) for path in paths])
     return list(dict.fromkeys((item.type.value, item.name) for item in items))
 
@@ -150,12 +147,10 @@ def candidates(
     declared: dict[str, str], listed: dict[str, list[str]], given: list[str],
     own: list[Key], platform: list[Key],
 ) -> dict[str, list[Key]]:
-    """{alias: the models to try as it}.
+    """Return {alias: models to evaluate}.
 
-    declared is the application's [aliases], and says each one's type.
-    What is tried is, first of these: the values given on the command
-    line as alias=value, those listed under [evals.aliases], and every
-    model of the type.
+    Precedence: command-line values, [evals.aliases], then every model of
+    the alias's declared type.
     """
     chosen: dict[str, list[str]] = {}
 
@@ -183,8 +178,7 @@ def candidates(
 
 
 def only_models(own: list[Key]) -> dict[str, str]:
-    """The aliases of an application that has no API and declares none.
-    It is its models, so it has one alias, for all of them."""
+    """Return the implicit alias of an application without an API or [aliases]."""
     types = sorted({type for type, _ in own})
 
     if len(types) != 1:
@@ -196,8 +190,7 @@ def only_models(own: list[Key]) -> dict[str, str]:
 
 
 def combinations(choice: dict[str, list[Key]]) -> list[dict[str, Key]]:
-    """Every combination of one model for each alias. Without aliases
-    there is one, of no models."""
+    """Return every combination of one model per alias. Without aliases, one empty combination."""
     return [dict(zip(choice, names)) for names in itertools.product(*choice.values())]
 
 
@@ -206,7 +199,7 @@ def combinations(choice: dict[str, list[Key]]) -> list[dict[str, Key]]:
 # ---------------------------------------------------------------------------
 
 def case_key(host: dict, application: str, dataset: dict, models: dict) -> str:
-    """The same key means that nothing has changed."""
+    """Return the run key: a hash of host, application, dataset and models."""
     content = {"host": host, "application": application, "dataset": dataset, "models": models}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
@@ -215,11 +208,10 @@ def make_cases(
     *, section: EvalsSection, datasets: dict, variations: list[dict], platform: dict[Key, dict],
     host: dict, digest: str, limit: int | None,
 ) -> list[dict]:
-    """A case for each dataset with each combination of models.
+    """Return one case for each dataset and combination of models.
 
-    datasets is {name: (Dataset, path or None, sha256)}, and
-    platform the catalogue's entry for each model, whose settings are the
-    ones it runs with.
+    datasets   {name: (Dataset, path or None, sha256)}
+    platform   catalogue entries by (type, name)
     """
     cases = []
 

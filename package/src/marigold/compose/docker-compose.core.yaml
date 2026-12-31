@@ -102,6 +102,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # evaluation results: <name>/evals
+      - type: bind
+        source: ${MARIGOLD_APPLICATIONS_DIR:-~/.marigold/cache/data/applications}
+        target: /data/applications
+        read_only: true
+        bind:
+          create_host_path: false
     labels:
       - "svc.marigold.description=Access to the marigold core services from outside the network"
     mem_limit: ${MARIGOLD_API_MEMORY:-1g}
