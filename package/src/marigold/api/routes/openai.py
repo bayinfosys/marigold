@@ -30,6 +30,7 @@ import time
 from typing import Any, Literal, TypeVar
 
 from fastapi import HTTPException, Request, APIRouter
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from marigold.core.catalogue import get_models_by_type
 from pydantic import BaseModel, ValidationError
@@ -246,12 +247,13 @@ def _from_instruct_tool_calls(tool_calls: list[InstructToolCall], message_id: st
 # ---------------------------------------------------------------------------
 
 
-def _submit(request: Request, user_id: str, model_type: ModelType, body: dict) -> SubmissionResponse:
+async def _submit(request: Request, user_id: str, model_type: ModelType, body: dict) -> SubmissionResponse:
     """Queue a job. Errors are raised as HTTPException, in the OpenAI format."""
     state = request.app.state
 
     try:
-        return handle_submission(
+        return await run_in_threadpool(
+            handle_submission,
             user_id=user_id,
             body=body,
             model_type=model_type,
@@ -273,7 +275,7 @@ async def _poll(user_id: str, message_id: str, results_cache: ResultsCache) -> P
     while time.monotonic() < deadline:
         await asyncio.sleep(_POLL_INTERVAL)
         try:
-            job = handle_status(user_id, message_id, results_cache)
+            job = await run_in_threadpool(handle_status, user_id, message_id, results_cache)
         except ApiError as e:
             raise HTTPException(
                 status_code=e.status_code,
@@ -351,7 +353,7 @@ async def _sse_chunks(
 
 
 @router.get("/v1/models", response_model=ModelsResponse)
-async def list_models(request: Request) -> ModelsResponse:
+def list_models(request: Request) -> ModelsResponse:
     """List the instruct models in the catalogue."""
     db_models = get_models_by_type(
         backend=request.app.state.table_backend,
@@ -399,7 +401,8 @@ async def chat_completions(
     if application_id:
         submission_body["application_id"] = application_id
 
-    message_id = _submit(request, user_id, ModelType.INSTRUCT, submission_body).message_id
+    submission = await _submit(request, user_id, ModelType.INSTRUCT, submission_body)
+    message_id = submission.message_id
     job = await _poll(user_id, message_id, request.app.state.results_cache)
     result = _result_or_raise(job, InstructResponse)
 
@@ -463,7 +466,7 @@ async def create_embeddings(body: EmbeddingRequest, request: Request) -> Embeddi
         if application_id:
             submission_body["application_id"] = application_id
 
-        submission = _submit(request, user_id, ModelType.TEXT_EMBEDDING, submission_body)
+        submission = await _submit(request, user_id, ModelType.TEXT_EMBEDDING, submission_body)
         job = await _poll(user_id, submission.message_id, request.app.state.results_cache)
         result = _result_or_raise(job, EmbeddingResult)
 

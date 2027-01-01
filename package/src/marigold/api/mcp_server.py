@@ -24,6 +24,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from fastapi.concurrency import run_in_threadpool
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
@@ -175,7 +176,9 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
         scope = Scope.of(ctx.request.query_params)
         items = [
             item
-            for item in get_all_applications(state.table_backend, state.applications_table)
+            for item in await run_in_threadpool(
+                get_all_applications, state.table_backend, state.applications_table
+            )
             if item.endpoint and item.endpoint.tools != [] and scope.holds_app(item.name)
         ]
         statuses = await asyncio.gather(*(application_status(item) for item in items))
@@ -200,7 +203,9 @@ def create_mcp(state, version: str) -> StreamableHTTPSessionManager:
 
         # Application names contain no underscore.
         name, _, _ = params.name.partition(SEPARATOR)
-        item = get_application(state.table_backend, state.applications_table, name)
+        item = await run_in_threadpool(
+            get_application, state.table_backend, state.applications_table, name
+        )
         offered = item and item.endpoint and scope.holds_app(name)
         tools, _ = await _tools(state, item) if offered else ([], [])
         tool = next((tool for tool in tools if tool.name == params.name), None)

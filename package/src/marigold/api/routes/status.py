@@ -25,12 +25,12 @@ def _usage_table() -> str:
 
 
 @router.get("/status", responses={503: {"model": ServiceStatus}})
-async def status(request: Request, response: Response) -> ServiceStatus:
+def status(request: Request, response: Response) -> ServiceStatus:
     """Return version, start time and database state. 503 if the database is unreachable."""
     state = request.app.state
 
     try:
-        with state.connection.cursor() as cursor:
+        with state.database.cursor() as cursor:
             cursor.execute("SELECT 1")
         database = True
     except Exception:
@@ -46,7 +46,7 @@ async def status(request: Request, response: Response) -> ServiceStatus:
 
 
 @router.get("/status/platform")
-async def platform(request: Request, user=Security(apikey_auth)) -> PlatformStatus:
+def platform(request: Request, user=Security(apikey_auth)) -> PlatformStatus:
     """Return the configuration that determines results.
 
     Version, host model settings, and hardware and libraries of the running
@@ -63,7 +63,7 @@ async def platform(request: Request, user=Security(apikey_auth)) -> PlatformStat
 
 
 @router.get("/status/workers")
-async def workers(request: Request, user=Security(apikey_auth)) -> list[WorkerReport]:
+def workers(request: Request, user=Security(apikey_auth)) -> list[WorkerReport]:
     """Return the running workers and the model each has loaded."""
     state = request.app.state
 

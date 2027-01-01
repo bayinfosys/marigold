@@ -52,6 +52,9 @@ Errors at submission:
 | 422 | the body does not match the request schema of the model type |
 | 503 | the platform's tables do not exist |
 
+Any route returns 503 when the platform's database is unavailable. The API
+reconnects when the database answers again.
+
 Error responses contain `status` (`error`) and `message`. 422 responses
 contain `detail`, with the location of each invalid field.
 

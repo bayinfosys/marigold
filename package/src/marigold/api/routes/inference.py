@@ -66,7 +66,7 @@ def parse(model_type: ModelType, body: Any) -> ModelRequest:
     response_model=SubmissionResponse,
     response_model_exclude_none=True,
 )
-async def submit(
+def submit(
     request: Request, response: Response, model_type: ModelType, model_name: str, body: Annotated[RequestBody, Body()],
     user=Security(apikey_auth),
 ) -> SubmissionResponse:

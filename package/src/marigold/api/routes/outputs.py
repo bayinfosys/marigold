@@ -24,7 +24,7 @@ router = APIRouter()
     response_model=PollResponse,
     response_model_exclude_unset=True,
 )
-async def poll_result(
+def poll_result(
     request: Request, response: Response, message_id: str, user=Security(apikey_auth),
 ) -> PollResponse:
     job = handle_status(user.id, message_id, request.app.state.results_cache)
@@ -33,7 +33,7 @@ async def poll_result(
 
 
 @router.delete("/outputs/{message_id}", description="delete a stored output")
-async def delete_result(
+def delete_result(
     request: Request, message_id: str, user=Security(apikey_auth),
 ) -> DeleteCacheResponse:
     return handle_delete(user.id, message_id, request.app.state.results_cache)
@@ -43,7 +43,7 @@ async def delete_result(
     "/outputs/{message_id}/{field}",
     description="one binary field of an output, such as an image",
 )
-async def get_output(
+def get_output(
     request: Request,
     message_id: str,
     field: str,

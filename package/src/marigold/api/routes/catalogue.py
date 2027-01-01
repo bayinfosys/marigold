@@ -53,14 +53,14 @@ def as_summary(item: ModelCatalogueItem) -> ModelSummary:
 
 
 @router.get("/models")
-async def model_list(request: Request, user=Security(apikey_auth)) -> list[ModelSummary]:
+def model_list(request: Request, user=Security(apikey_auth)) -> list[ModelSummary]:
     """List all models in the catalogue."""
     state = request.app.state
     return [as_summary(item) for item in get_all_models(state.table_backend, state.model_catalogue_table)]
 
 
 @router.get("/models/{model_type}")
-async def model_type_list(
+def model_type_list(
     request: Request, model_type: ModelType, user=Security(apikey_auth)
 ) -> list[ModelSummary]:
     """List the models of one type."""
@@ -70,7 +70,7 @@ async def model_type_list(
 
 
 @router.get("/models/{model_type}/{model_name:path}")
-async def model_detail(
+def model_detail(
     request: Request, model_type: ModelType, model_name: str, user=Security(apikey_auth)
 ) -> ModelDetail:
     """Return a model with its request schema, settings, events and usage."""
@@ -94,7 +94,7 @@ async def model_detail(
         **item.model_dump(exclude={"settings"}, include=set(ModelDetail.model_fields)),
         settings={name: ResolvedSetting.model_validate(setting) for name, setting in settings.items()},
         request=spec.request_model.model_json_schema() if spec and spec.served else None,
-        last_load=last_load(state.connection, state.events_table, item.hash),
+        last_load=last_load(state.database, state.events_table, item.hash),
         events=[as_event(event) for event in events],
-        usage=model_usage_summary(state.connection, state.usage_table, item.type.value, item.name),
+        usage=model_usage_summary(state.database, state.usage_table, item.type.value, item.name),
     )

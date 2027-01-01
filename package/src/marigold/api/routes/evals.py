@@ -26,7 +26,7 @@ async def _runs(request: Request, name: str) -> list[results.Run]:
     state = request.app.state
 
     # The catalogue lookup also restricts name to a valid directory.
-    if get_application(state.table_backend, state.applications_table, name) is None:
+    if await run_in_threadpool(get_application, state.table_backend, state.applications_table, name) is None:
         raise ApiError(404, f"no application '{name}' is installed on this host")
 
     root = Path(os.getenv("MARIGOLD_APPLICATIONS_ROOT", "/data/applications"))

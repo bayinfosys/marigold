@@ -19,6 +19,7 @@ from urllib.parse import quote
 import httpx
 
 from fastapi import APIRouter, Request, Security
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, StreamingResponse
 
 from marigold.api.auth import apikey_auth
@@ -90,8 +91,9 @@ async def application_status(item: ApplicationCatalogueItem) -> ApplicationState
 @router.get("/apps")
 async def application_list(request: Request, user=Security(apikey_auth)) -> list[ApplicationSummary]:
     """List the installed applications and their status."""
-    items = get_all_applications(
-        request.app.state.table_backend, request.app.state.applications_table
+    items = await run_in_threadpool(
+        get_all_applications,
+        request.app.state.table_backend, request.app.state.applications_table,
     )
     statuses = await asyncio.gather(*(application_status(item) for item in items))
 
@@ -159,8 +161,8 @@ async def forward(request: Request, name: str, user=Security(apikey_auth)):
 
 async def pass_on(request: Request, name: str, target: bytes):
     """Forward a request to a path of the application and return its response."""
-    item = get_application(
-        request.app.state.table_backend, request.app.state.applications_table, name
+    item = await run_in_threadpool(
+        get_application, request.app.state.table_backend, request.app.state.applications_table, name
     )
 
     if item is None:

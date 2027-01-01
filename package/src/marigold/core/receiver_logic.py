@@ -1,4 +1,6 @@
 import logging
+import threading
+
 from hashlib import md5
 
 from marigold.core.messaging import NotificationBackend, QueueBackend
@@ -11,6 +13,10 @@ from marigold.core.schedule_models import MarigoldMessage, EventType, LifecycleE
 from marigold.core.results_cache import ResultsCache
 
 logger = logging.getLogger(__name__)
+
+# Held from the check for a stored job until the job is queued. Identical
+# requests in different threads create one job.
+_submitting = threading.Lock()
 
 
 def handle_submission(
@@ -45,42 +51,43 @@ def handle_submission(
     body_hash = md5(f"{model_type.value}{body}".encode()).hexdigest()
     message_id = "API#" + body_hash
 
-    existing = results_cache.get_status(user_id, message_id)
-    if existing and existing != "error":
-        logger.info("[%s/%s] cache hit status=%s", user_id, message_id, existing)
-        return SubmissionResponse(message_id=body_hash, status=existing)
+    with _submitting:
+        existing = results_cache.get_status(user_id, message_id)
+        if existing and existing != "error":
+            logger.info("[%s/%s] cache hit status=%s", user_id, message_id, existing)
+            return SubmissionResponse(message_id=body_hash, status=existing)
 
-    model = get_model(catalogue_backend, catalogue_table, model_type, model_name)
-    if model is None:
-        logger.warning("[%s] unknown model: '%s' (%s)", user_id, model_name, model_type)
-        raise ApiError(400, "unknown model")
+        model = get_model(catalogue_backend, catalogue_table, model_type, model_name)
+        if model is None:
+            logger.warning("[%s] unknown model: '%s' (%s)", user_id, model_name, model_type)
+            raise ApiError(400, "unknown model")
 
-    if model.failed_reason:
-        logger.warning(
-            "[%s] model unavailable: '%s' (%s): %s",
-            user_id, model_name, model_type, model.failed_reason,
+        if model.failed_reason:
+            logger.warning(
+                "[%s] model unavailable: '%s' (%s): %s",
+                user_id, model_name, model_type, model.failed_reason,
+            )
+            raise ApiError(409, model.failed_reason, StatusCode.MODEL_LOAD_FAILED)
+
+        results_cache.create(user_id, message_id, status="queued")
+        logger.info("[%s/%s] queued for model '%s'", user_id, message_id, model_name)
+
+        msg = MarigoldMessage(
+            user_id=user_id,
+            message_id=message_id,
+            model_type=model.type,
+            model_name=model_name,
+            model_inputs=body,
         )
-        raise ApiError(409, model.failed_reason, StatusCode.MODEL_LOAD_FAILED)
 
-    results_cache.create(user_id, message_id, status="queued")
-    logger.info("[%s/%s] queued for model '%s'", user_id, message_id, model_name)
+        logger.info("[%s/%s] submitting %s to %s", user_id, message_id, msg.model_dump_json()[:200], model.queue_name)
 
-    msg = MarigoldMessage(
-        user_id=user_id,
-        message_id=message_id,
-        model_type=model.type,
-        model_name=model_name,
-        model_inputs=body,
-    )
-
-    logger.info("[%s/%s] submitting %s to %s", user_id, message_id, msg.model_dump_json()[:200], model.queue_name)
-
-    try:
-        queue_backend.send(model.queue_name, msg.model_dump(), message_id=message_id)
-    except Exception as e:
-        logger.exception("[%s/%s] failed to enqueue: %s", user_id, message_id, e)
-        results_cache.write_error(user_id, message_id, "failed to enqueue", StatusCode.UNSPECIFIED)
-        raise ApiError(500, "internal error") from e
+        try:
+            queue_backend.send(model.queue_name, msg.model_dump(), message_id=message_id)
+        except Exception as e:
+            logger.exception("[%s/%s] failed to enqueue: %s", user_id, message_id, e)
+            results_cache.write_error(user_id, message_id, "failed to enqueue", StatusCode.UNSPECIFIED)
+            raise ApiError(500, "internal error") from e
 
     try:
         event = LifecycleEvent(

@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from marigold.core.database import get_database_connection
+from marigold.core.database import Database, DatabaseUnavailable
 from marigold.core.responses import ApiError
 
 from marigold.api.mcp_server import McpEndpoint, create_mcp
@@ -57,25 +57,25 @@ def _build_backends(app: FastAPI) -> None:
     model_catalogue_table = os.environ["MARIGOLD_MODEL_CATALOGUE_TABLE"]
     events_table = os.getenv("MARIGOLD_EVENTS_TABLE", "events")
 
-    conn = get_database_connection()
+    database = Database()
 
-    table_backend = PostgresBackend(conn)
-    PostgresBackend.create_table(conn, results_table)
-    PostgresBackend.create_table(conn, model_catalogue_table)
+    table_backend = PostgresBackend(database)
+    PostgresBackend.create_table(database, results_table)
+    PostgresBackend.create_table(database, model_catalogue_table)
     usage_table = os.getenv("MARIGOLD_USAGE_TABLE", "usage")
-    PostgresBackend.create_table(conn, usage_table)
-    PostgresBackend.create_table(conn, events_table)
+    PostgresBackend.create_table(database, usage_table)
+    PostgresBackend.create_table(database, events_table)
     applications_table = os.getenv("MARIGOLD_APPLICATIONS_TABLE", "applications")
-    PostgresBackend.create_table(conn, applications_table)
+    PostgresBackend.create_table(database, applications_table)
     workers_table = os.getenv("MARIGOLD_WORKERS_TABLE", "workers")
-    PostgresBackend.create_table(conn, workers_table)
+    PostgresBackend.create_table(database, workers_table)
 
-    app.state.queue_backend = PostgresQueueBackend(conn)
+    app.state.queue_backend = PostgresQueueBackend(database)
     app.state.notification_backend = LocalNotificationBackend(table_backend, events_table)
     app.state.events_table = events_table
     app.state.applications_table = applications_table
     app.state.host_settings = load_host_settings()
-    app.state.connection = conn
+    app.state.database = database
     app.state.workers_table = workers_table
     app.state.started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     app.state.usage_table = usage_table
@@ -106,6 +106,8 @@ async def lifespan(app: FastAPI):
         async with app.state.mcp.run():
             yield
 
+    app.state.database.close()
+
 
 app = FastAPI(
     title="Marigold",
@@ -121,6 +123,12 @@ app.add_route("/mcp", McpEndpoint(), include_in_schema=False)
 @app.exception_handler(ApiError)
 async def api_error(request, exc: ApiError):
     return JSONResponse(status_code=exc.status_code, content=exc.content)
+
+
+@app.exception_handler(DatabaseUnavailable)
+async def database_unavailable(request, exc):
+    logger.error("database unavailable: %s", exc)
+    return JSONResponse(status_code=503, content=ApiError(503, "database unavailable").content)
 
 
 @app.exception_handler(Exception)
