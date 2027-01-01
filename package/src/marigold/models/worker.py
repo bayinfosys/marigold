@@ -27,6 +27,7 @@ from dynawrap.backends.base import DBBackend
 from pydantic import ValidationError
 
 from marigold.core.catalogue import get_all_models
+from marigold.core.database import DatabaseUnavailable
 from marigold.core.db_models import ModelCatalogueItem
 from marigold.core.enums import StatusCode
 from marigold.core.model_settings import (
@@ -342,7 +343,8 @@ class QueueRunner:
         """Run inference for one message and store the result.
 
         Routing, validation and inference errors are reported as REQUEST_ERROR.
-        The caller deletes the message.
+        The caller deletes the message. Raises DatabaseUnavailable when the
+        result is not stored.
         """
         self.publisher.publish(
             EventType.REQUEST_PROCESSING,
@@ -412,6 +414,9 @@ class QueueRunner:
             )
             logger.info("[%s/%s] complete", msg.user_id, msg.message_id)
 
+        except DatabaseUnavailable:
+            raise
+
         except ValidationError as e:
             logger.exception(
                 "[%s/%s] malformed request: %s", msg.user_id, msg.message_id, e
@@ -465,11 +470,15 @@ class QueueRunner:
             try:
                 with self._heartbeat_context(receipt_handle):
                     self._process_message(msg)
+            except DatabaseUnavailable as e:
+                # Not deleted: delivered again after the visibility timeout.
+                logger.warning("[%s/%s] result not stored, to be repeated: %s", msg.user_id, msg.message_id, e)
+                last_message_at = time.monotonic()
+                continue
             except Exception as e:
                 logger.exception("unhandled error processing message: %s", e)
-            finally:
-                self.queue_backend.delete(self.queue, receipt_handle)
 
+            self.queue_backend.delete(self.queue, receipt_handle)
             last_message_at = time.monotonic()
 
 
@@ -534,6 +543,7 @@ class ModelScheduler:
         )
 
         self._known_queues: set[str] = set()
+        self._serving: set[str] = set()
         self._power_sampler = PowerSampler()
 
         if self.results_cache is None:
@@ -650,70 +660,75 @@ class ModelScheduler:
         """Run the scheduling loop. Does not return."""
         logger.info("ModelScheduler starting")
 
-        serving: set[str] = set()
-
         try:
             while True:
-                catalogue = self._catalogue()
-                self._ensure_queues(catalogue)
-
-                healthy = [m for m in catalogue if m.failed_reason is None]
-                failed = [m for m in catalogue if m.failed_reason is not None]
-
-                current = {m.hash for m in healthy}
-                if current != serving:
-                    logger.info(
-                        "serving %d model(s): %s",
-                        len(healthy), sorted(m.name for m in healthy),
-                    )
-                    serving = current
-
-                for entry in failed:
-                    if self.queue_backend.depth(entry.queue_name) > 0:
-                        self._fail_queue(entry, entry.failed_reason)
-
-                entry = self._pick_entry(healthy)
-
-                if entry is None:
-                    logger.debug("all queues empty, sleeping")
-                    time.sleep(self.sweep_interval)
-                    continue
-
-                logger.info(
-                    "selected model '%s' (%s) from queue '%s'",
-                    entry.name, entry.type, entry.queue_name,
-                )
-
-                publisher = self._publisher_for(entry)
-
                 try:
-                    with (
-                        resident_model(entry, publisher, self.host_settings) as (model, load),
-                        self.reporter.holding(entry, load) if self.reporter else nullcontext(),
-                    ):
-                        QueueRunner(
-                            model=model,
-                            entry=entry,
-                            queue_backend=self.queue_backend,
-                            publisher=publisher,
-                            results_cache=self.results_cache,
-                            power_sampler=self._power_sampler,
-                            visibility_timeout=self.visibility_timeout,
-                            worker_id=self.worker_id,
-                            hostname=self.hostname,
-                            idle_timeout=self.idle_timeout,
-                            cpu_offload_bytes=load["cpu_offload_bytes"],
-                        ).run()
-
-                except ModelLoadError as e:
-                    logger.exception("failed to load '%s': %s", entry.name, e)
-                    self._fail_queue(entry, str(e))
-                    self._mark_failed(entry, str(e))
-
-                except Exception as e:
-                    # Do not mark the model as failed: the cause may be
-                    # external, such as the loss of the queue backend.
-                    logger.exception("runner for '%s' died: %s", entry.name, e)
+                    self._sweep()
+                except DatabaseUnavailable as e:
+                    logger.warning("sweep interrupted: %s", e)
 
         finally:
             self._power_sampler.shutdown()
+
+    def _sweep(self) -> None:
+        """Run the model with the deepest queue. Sleeps when every queue is empty."""
+        catalogue = self._catalogue()
+        self._ensure_queues(catalogue)
+
+        healthy = [m for m in catalogue if m.failed_reason is None]
+        failed = [m for m in catalogue if m.failed_reason is not None]
+
+        current = {m.hash for m in healthy}
+        if current != self._serving:
+            logger.info(
+                "serving %d model(s): %s",
+                len(healthy), sorted(m.name for m in healthy),
+            )
+            self._serving = current
+
+        for entry in failed:
+            if self.queue_backend.depth(entry.queue_name) > 0:
+                self._fail_queue(entry, entry.failed_reason)
+
+        entry = self._pick_entry(healthy)
+
+        if entry is None:
+            logger.debug("all queues empty, sleeping")
+            time.sleep(self.sweep_interval)
+            return
+
+        logger.info(
+            "selected model '%s' (%s) from queue '%s'",
+            entry.name, entry.type, entry.queue_name,
+        )
+
+        publisher = self._publisher_for(entry)
+
+        try:
+            with (
+                resident_model(entry, publisher, self.host_settings) as (model, load),
+                self.reporter.holding(entry, load) if self.reporter else nullcontext(),
+            ):
+                QueueRunner(
+                    model=model,
+                    entry=entry,
+                    queue_backend=self.queue_backend,
+                    publisher=publisher,
+                    results_cache=self.results_cache,
+                    power_sampler=self._power_sampler,
+                    visibility_timeout=self.visibility_timeout,
+                    worker_id=self.worker_id,
+                    hostname=self.hostname,
+                    idle_timeout=self.idle_timeout,
+                    cpu_offload_bytes=load["cpu_offload_bytes"],
+                ).run()
+
+        except ModelLoadError as e:
+            logger.exception("failed to load '%s': %s", entry.name, e)
+            self._fail_queue(entry, str(e))
+            self._mark_failed(entry, str(e))
+
+        except Exception as e:
+            # Do not mark the model as failed: the cause may be
+            # external, such as the loss of the queue backend.
+            logger.exception("runner for '%s' died: %s", entry.name, e)

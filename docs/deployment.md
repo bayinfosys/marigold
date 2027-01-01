@@ -52,6 +52,10 @@ The bundled Postgres is not started when `url` is set.
 
 Restrict access to the network of the API and the workers.
 
+The API opens 10 connections, and each worker 4. Both reconnect after an
+outage. A worker waits for the database and keeps its model loaded. A
+request whose result could not be stored is repeated after 5 minutes.
+
 ## Object storage
 
 Required when several hosts share outputs. The worker writes objects and

@@ -41,19 +41,32 @@ class Database:
 
     dsn     default: MARIGOLD_DATABASE_URL
     size    number of connections, opened at once
+    wait    seconds between attempts to open a connection, without a limit
+            of attempts. Default: one attempt
     """
 
-    def __init__(self, dsn: str | None = None, size: int = POOL_SIZE):
+    def __init__(self, dsn: str | None = None, size: int = POOL_SIZE, wait: float | None = None):
         try:
             self._pool = ThreadedConnectionPool(size, size, _dsn(dsn), connect_timeout=CONNECT_TIMEOUT)
         except psycopg2.OperationalError as e:
             raise DatabaseUnavailable(str(e)) from e
 
         self._size = size
+        self._wait = wait
         self._free = threading.BoundedSemaphore(size)
 
     def _connection(self):
-        """Return an open connection from the pool."""
+        """Return an open connection from the pool. Waits for the database if wait is set."""
+        while True:
+            try:
+                return self._open_connection()
+            except psycopg2.OperationalError as e:
+                if self._wait is None:
+                    raise DatabaseUnavailable(str(e)) from e
+                logger.warning("database unavailable, next attempt in %g s: %s", self._wait, e)
+                time.sleep(self._wait)
+
+    def _open_connection(self):
         for _ in range(self._size):
             connection = self._pool.getconn()
 
@@ -70,15 +83,12 @@ class Database:
     def cursor(self, **options) -> Iterator:
         """Yield a cursor. options are those of psycopg2's connection.cursor().
 
-        Raises DatabaseUnavailable when no connection can be opened, or when
-        the connection is lost. A statement is not repeated: it may have been
+        Raises DatabaseUnavailable when no connection can be opened, unless
+        wait is set, and when the connection is lost during use. A statement is not repeated: it may have been
         executed.
         """
         with self._free:
-            try:
-                connection = self._connection()
-            except psycopg2.OperationalError as e:
-                raise DatabaseUnavailable(str(e)) from e
+            connection = self._connection()
 
             try:
                 with connection.cursor(**options) as cursor:

@@ -37,7 +37,7 @@ def local_handler():
     from marigold.backend.messaging.postgres import PostgresQueueBackend
     from dynawrap.backends.postgres import PostgresBackend
     from marigold.models.worker import ModelScheduler
-    from marigold.core.database import get_database_connection
+    from marigold.core.database import Database
     from marigold.core.model_settings import load_host_settings
     from marigold.core.results_cache import ResultsCache
     from marigold.models.environment import collect_environment
@@ -52,27 +52,29 @@ def local_handler():
     workers_table = os.getenv("MARIGOLD_WORKERS_TABLE", "workers")
     events_table = os.getenv("MARIGOLD_EVENTS_TABLE", "events")
 
-    conn = get_database_connection()
+    # One connection for the scheduler, one for the heartbeat. An outage of
+    # the database pauses the worker, and the loaded model is kept.
+    database = Database(size=2, wait=5)
 
-    queue_backend = PostgresQueueBackend(conn)
+    queue_backend = PostgresQueueBackend(database)
 
-    db_backend = PostgresBackend(conn)
+    db_backend = PostgresBackend(database)
 
-    PostgresBackend.create_table(conn, events_table)
+    PostgresBackend.create_table(database, events_table)
     notification_backend = LocalNotificationBackend(db_backend, events_table)
 
-    PostgresBackend.create_table(conn, results_table)
+    PostgresBackend.create_table(database, results_table)
     results_cache = ResultsCache(db_backend, results_table)
 
     # Normally created by the cache container. Required when the worker is
     # started separately.
-    PostgresBackend.create_table(conn, models_table)
+    PostgresBackend.create_table(database, models_table)
 
     host_settings = load_host_settings()
     logger.info("host model settings: %s", host_settings.model_dump_json(exclude_defaults=True))
 
     environment = collect_environment()
-    PostgresBackend.create_table(conn, workers_table)
+    PostgresBackend.create_table(database, workers_table)
     db_backend.save(workers_table, environment)
 
     logger.info(
@@ -82,7 +84,7 @@ def local_handler():
     )
 
     reporter = StatusReporter(
-        PostgresBackend(get_database_connection()), workers_table, environment
+        PostgresBackend(Database(size=1)), workers_table, environment
     )
     reporter.start()
 

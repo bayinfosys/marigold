@@ -14,7 +14,7 @@ from dynawrap.backends.postgres import PostgresBackend
 from marigold.core.responses import Percentiles, UsageRecord, UsageSummary, UsageTotals
 from marigold.core.schemas import ModelUsageStats
 from marigold.core.usage_models import UsageItem
-from marigold.core.database import get_database_connection
+from marigold.core.database import Database
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +25,7 @@ def _get_backend():
     """Return the database backend. Connects on first use, since this module is imported without a database."""
     global _dynawrap
     if _dynawrap is None:
-        conn = get_database_connection()
-        _dynawrap = PostgresBackend(conn)
+        _dynawrap = PostgresBackend(Database(size=1, wait=5))
     return _dynawrap
 
 
