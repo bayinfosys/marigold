@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from marigold.evals.application import SetupError
+from marigold.evals.client import SetupError
 
 PATH = "/apps/fetch/api/fetch"
 

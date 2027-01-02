@@ -286,8 +286,8 @@ Models in `models.yaml` are searched first, in file order, then models on
 the platform. The initial model is the first match. An alias has no type:
 its values can be models of different types.
 
-`marigold application evaluate` runs the application with each
-combination of models; see [Evals](evals.md). Aliases cannot yet be set
+`marigold application evaluate` evaluates the models of an alias; see
+[Evals](evals.md). Aliases cannot yet be set
 at `application start`.
 
 ### Model settings

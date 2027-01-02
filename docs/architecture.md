@@ -87,8 +87,9 @@ does not affect the platform or other applications. Services added by
 ### Evals
 
 A temporary container from the image `marigold-evals`, started in the
-application's project by `application evaluate`. It calls the
-application through the platform's API. See [Evals](evals.md).
+application's project by `application evaluate`. It sends requests to the
+models through the platform's API and exits. A later one collects the
+results. See [Evals](evals.md).
 
 ## Code layers
 

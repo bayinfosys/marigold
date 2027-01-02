@@ -573,20 +573,6 @@ def _existing_file(name: str) -> Path:
     return path
 
 
-def _check_running(application_dir: Path, installed_name: str):
-    """Raise unless the folder matches the installed application."""
-    record = applications.load_installed().get(installed_name)
-
-    if record is None:
-        raise LookupError(f"'{installed_name}' has an API and is not installed, so the platform does not serve it")
-
-    if manifest.manifest_text(Path(record["root"])) != manifest.manifest_text(application_dir):
-        raise ValueError(
-            f"{application_dir} differs from the installed '{installed_name}', which is the one "
-            "that runs. Install it and start it again first"
-        )
-
-
 def _evals_run(application_dir: Path, config: dict, args) -> tuple[list[str], list[str]]:
     """Return (mounts, options) for the evals container.
 
@@ -626,13 +612,10 @@ def _evals_results(config: dict, name: str) -> Path:
 def cmd_application_evaluate(args):
     """Run the evals container and return its exit status.
 
-    The application must be running, unless it has no API.
+    The application does not have to be running.
     """
     application_dir, config, env = _application(args.target)
     name = env["MARIGOLD_APPLICATION_NAME"]
-
-    if setting(config, "application", "endpoint"):
-        _check_running(application_dir, setting(config, "application", "name", name))
 
     mounts, options = _evals_run(application_dir, config, args)
     folder = _evals_results(config, name)
@@ -709,12 +692,15 @@ def _evals_suggestions(name: str, runs: list[results.EvaluationStatus]) -> dict[
     suggestions = {}
 
     if any(run.failed for run in runs):
-        suggestions[f"marigold application logs {name}"] = "application errors for failed rows"
+        suggestions["marigold platform logs worker"] = "model errors for failed rows"
 
     if not runs:
         suggestions[f"marigold application evaluate {name}"] = "run the evaluations"
     elif results.RUNNING not in states and states != {results.FINISHED}:
-        suggestions[f"marigold application evaluate {name}"] = "resume unfinished runs, retry failed rows"
+        suggestions[f"marigold application evaluate {name}"] = "collect results, resume stopped runs, retry failed rows"
+
+    if results.QUEUED in states:
+        suggestions["marigold status queues"] = "requests that wait, and the time remaining"
 
     return suggestions
 

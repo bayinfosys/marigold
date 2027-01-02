@@ -18,7 +18,7 @@ class Row:
 
 @dataclass
 class Document:
-    """Data loaded into the application before the first row."""
+    """Data that the outputs of the Rows depend on, such as a text to be found."""
 
     id: str
     data: dict = field(default_factory=dict)

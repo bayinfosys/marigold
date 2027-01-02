@@ -66,6 +66,11 @@ SCORES = {"exact": exact, "contains": contains, "number": number}
 RANKING_SCORES = {"ndcg": ndcg, "recall": recall, "precision": precision, "mrr": mrr}
 
 
+def cut_off(names: list[str], default: int = 10) -> int:
+    """Return the largest k of the named scores."""
+    return max((int(k) for name in names if (k := name.partition("@")[2]).isdigit()), default=default)
+
+
 def find_score(name: str) -> Callable:
     """Return the function for a score name, for example "contains" or "ndcg@10"."""
     if name in SCORES:

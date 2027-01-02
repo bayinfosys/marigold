@@ -1,10 +1,9 @@
-"""Evaluation planning: datasets, model combinations and run keys.
+"""Evaluation planning: datasets, models and run keys.
 
-One run is planned for each dataset and combination of models.
+One run is planned for each dataset and model.
 """
 
 import hashlib
-import itertools
 import json
 import sys
 import tomllib
@@ -15,9 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from marigold.core.aliases import Aliases, EvalsSection, ModelKey, ModelReference
 from marigold.core.catalogue import load_catalogue_from_yaml
-from marigold.evals.application import SetupError
+from marigold.evals.client import SetupError
 
-# Default output path by model type, for models invoked directly.
+# Default output path by model type.
 MODEL_OUTPUT = {"instruct": "choices.0.content"}
 
 
@@ -38,7 +37,6 @@ class Dataset(BaseModel):
     fields: dict[str, str] = {}
     split: str | None = None
     score: list[str] = []
-    operation: str | None = None
     output: str | None = None
 
     @field_validator("url")
@@ -169,7 +167,7 @@ def candidates(
 
 
 def only_models(own: list[ModelKey]) -> Aliases:
-    """Return the implicit alias of an application without an API or [aliases]."""
+    """Return the implicit alias of an application without [aliases]."""
     types = sorted({key.type for key in own})
 
     if len(types) != 1:
@@ -180,62 +178,49 @@ def only_models(own: list[ModelKey]) -> Aliases:
     return {"model": ModelReference(type=types[0])}
 
 
-def combinations(choice: dict[str, list[ModelKey]]) -> list[dict[str, ModelKey]]:
-    """Return every combination of one model per alias. Without aliases, one empty combination."""
-    return [dict(zip(choice, names)) for names in itertools.product(*choice.values())]
-
-
 # ---------------------------------------------------------------------------
 # Identity
 # ---------------------------------------------------------------------------
 
-def case_key(host: dict, application: str, dataset: dict, models: dict) -> str:
-    """Return the run key: a hash of host, application, dataset and models."""
-    content = {"host": host, "application": application, "dataset": dataset, "models": models}
+def digest_of(content: dict) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
 def make_cases(
-    *, section: EvalsSection, datasets: dict, variations: list[dict], platform: dict[ModelKey, dict],
-    host: dict, digest: str, limit: int | None,
+    *, name: str, section: EvalsSection, datasets: dict, alias: str, models: list[ModelKey],
+    platform: dict[ModelKey, dict], host: dict, digest: str, limit: int | None,
 ) -> list[dict]:
-    """Return one case for each dataset and combination of models.
+    """Return one case for each dataset and model.
 
     datasets   {name: (Dataset, path or None, sha256)}
     platform   catalogue entries by (type, name)
+
+    key identifies a run: a hash of host, application, dataset and model.
+    nonce is sent with every request: a hash of host and model. Runs with
+    the same host and model share stored results.
     """
     cases = []
 
-    for name, (dataset, path, sha256) in datasets.items():
-        operation = dataset.operation or section.operation
-        output = dataset.output or section.output
-
+    for dataset_name, (dataset, path, sha256) in datasets.items():
         entry = {
             **dataset.model_dump(exclude={"url", "path", "licence", "description", "notes"}),
-            "name": name, "sha256": sha256, "limit": limit,
+            "name": dataset_name, "sha256": sha256, "limit": limit,
         }
 
-        for variation in variations:
-            details = {
-                alias: {field: platform[key].get(field) for field in ("type", "name", "provider", "settings")}
-                for alias, key in variation.items()
-            }
-            types = {alias: key.type for alias, key in variation.items()}
-            part = output
-
-            if part is None and not operation and len(types) == 1:
-                part = MODEL_OUTPUT.get(*types.values())
+        for model in models:
+            details = {field: platform[model].get(field) for field in ("type", "name", "provider", "settings")}
+            used = {**entry, "output": dataset.output or section.output or MODEL_OUTPUT.get(model.type)}
 
             cases.append({
-                "key": case_key(host, digest, {**entry, "operation": operation, "output": part}, details),
+                "key": digest_of({"host": host, "application": digest, "dataset": used, "model": details}),
+                "nonce": digest_of({"host": host, "model": details}),
+                "name": name,
                 "dataset": {
-                    **entry, "path": path and str(path), "url": dataset.url,
+                    **used, "path": path and str(path), "url": dataset.url,
                     "licence": dataset.licence, "description": dataset.description, "notes": dataset.notes,
                 },
-                "models": {alias: key.name for alias, key in variation.items()},
-                "types": types,
-                "operation": operation,
-                "output": part,
+                "models": {alias: model.name},
+                "types": {alias: model.type},
                 "host": host,
                 "application": digest,
             })

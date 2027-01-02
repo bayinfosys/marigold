@@ -29,7 +29,7 @@ services:
           create_host_path: false
     restart: "no"
     labels:
-      svc.marigold.description: "Evals of one application, run against its API"
+      svc.marigold.description: "Evals of the models of one application"
     networks: [applications]
 
 networks:

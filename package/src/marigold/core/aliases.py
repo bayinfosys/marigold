@@ -83,14 +83,12 @@ class EvalsSection(BaseModel):
 
     aliases     {alias: models to evaluate}. Default: every model of the type
                 of the alias's initial model
-    operation   API operation that accepts a row
-    output      path of the output in the response, for example "items.id"
+    output      path of the output in the model's result, for example "label"
     image       replacement for the marigold-evals image
     """
 
     model_config = ConfigDict(extra="forbid")
 
     aliases: dict[Alias, list[ModelReference]] = {}
-    operation: str | None = None
     output: str | None = None
     image: str | None = None

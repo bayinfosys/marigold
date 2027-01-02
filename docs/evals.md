@@ -1,25 +1,25 @@
 ---
 title: Evals
-description: Evaluate an application on datasets with reference answers, for every combination of its models.
+description: Evaluate the models of an application on datasets with reference answers.
 nav_order: 4.5
 ---
 
 # Evals
 
-An evaluation runs an application on a dataset with reference answers
-and scores each response. It is repeated for every combination of the
-application's models: 3 embedding models and 2 rerankers give 6 runs per
-dataset.
+An evaluation measures a model on a task of the application: a dataset
+with reference answers, and a score. It is repeated for every dataset and
+model.
 
 ```sh
-marigold application evaluate rank-demo
-marigold application evals status rank-demo
-marigold application evals export rank-demo > rows.csv
+marigold application evaluate classify-demo         # sends the requests
+marigold status queues                              # work that remains
+marigold application evaluate classify-demo         # scores the results
+marigold application evals export classify-demo > rows.csv
 ```
 
-Evaluations run in the `marigold-evals` container and call the
-application at `/apps/<name>/api`. They are independent of the
-application's language and image.
+Requests go to the queues of the models. The application is not called
+and does not have to be running. Evaluations run in the `marigold-evals`
+container.
 
 ## Files
 
@@ -36,29 +36,23 @@ my-application/
 
 ```toml
 [aliases]
-embedding = "acme/embed-a"      # model, model type, or type/name
-reranker = "text-similarity"
+model = "acme/classify-a"      # model, model type, or type/name
 
 [evals]
-operation = "search"
-output = "items.id"
+output = "label"
 
 [evals.aliases]
-embedding = ["acme/embed-a", "acme/embed-b"]
+model = ["acme/classify-a", "acme/classify-b"]
 ```
 
 | Key | Description |
 |---|---|
-| `operation` | API operation that accepts a row |
-| `output` | path of the output in the response. `items.id` selects the `id` of every item; `choices.0.content` selects the content of the first choice |
-| `aliases` | models to evaluate for each [alias](building.md#aliases). Can include models of different types. Default: every model of the type of the alias's initial model |
+| `output` | path of the output in the model's result, such as `label` or `choices.0.content`. Default: the content of the first choice for `instruct`, otherwise the whole result |
+| `aliases` | models to evaluate for the [alias](building.md#aliases). Can include models of different types. Default: every model of the type of the alias's initial model |
 | `image` | replacement for the `marigold-evals` image |
 
-The operation must have a field with the name of each alias.
-
-An application without an API is evaluated by calling its models
-directly. `[evals]` is not required. `[aliases]` is required when its
-models have several types.
+The application must have one alias. Without `[aliases]`, its models must
+have one type.
 
 ### data.toml
 
@@ -84,14 +78,16 @@ score = ["contains"]
 | `expected` | csv: column with the reference answer |
 | `fields` | csv: `{ field = "Column" }`. Default: columns map to fields of the same name |
 | `split` | beir: judgement split. Default: `test` |
-| `operation`, `output` | overrides of the `[evals]` values |
+| `output` | override of the `[evals]` value |
 
 **csv** requires a header line. An `id` column identifies rows. Rows
 sent to an `instruct` model require `prompt` or `messages`.
 
 **beir** is a folder or zip with `corpus.jsonl`, `queries.jsonl` and
-`qrels/test.tsv`. The application must define
-[`prepare`](#step-overrides) to load the documents.
+`qrels/test.tsv`. For `text-embedding` models the title and the text of
+each document, and each query, are embedded. The documents are ranked for
+each query by cosine similarity. Other model types require an
+[`outputs`](#step-overrides) function.
 
 ### Scores
 
@@ -126,38 +122,52 @@ of the same name. Models that are not in the cache are skipped. To
 download added models:
 
 ```sh
-marigold cache populate rank-demo --add-models mine.yaml
+marigold cache populate classify-demo --add-models mine.yaml
 ```
 
-Output is one table per dataset, sorted by the first score:
+Each evaluation takes every run as far as possible and exits:
+
+| Printed | Meaning |
+|---|---|
+| `queued` | requests sent, now or before. Results are missing |
+| `scored` | results collected and scored |
+| `stored` | finished before. Nothing is computed |
+| `ended` | error. The next run starts |
+
+Requests and results are not sent or computed twice. Results are kept by
+the platform for 30 days. Runs on the same host and model share them:
+after a change to the application's files, runs are scored again from
+stored results.
+
+Output is one table per dataset with scored runs, sorted by the first
+score:
 
 ```
 animals
 
-  embedding     reranker     ndcg@10  recall@1  errors  results
-  acme/embed-a  acme/rank-a  1.000    1.000     0/3     02be4d240663
-  acme/embed-a  acme/rank-b  0.587    0.000     0/3     7b77c0dbe2c6
+  model            exact  errors  results
+  acme/classify-a  0.913  0/872   02be4d240663
+  acme/classify-b  0.874  0/872   7b77c0dbe2c6
 ```
 
 | Exit status | Meaning |
 |---|---|
-| 0 | every row succeeded, or the application has no evals |
+| 0 | no errors. Runs can be queued |
 | 1 | a row or a run failed, or the evaluation could not start |
 
-Requirements: a running worker and, for an application with an API, a
-running application.
+Requirements: a running platform and worker.
 
 ### Errors
 
 | Error | Effect |
 |---|---|
-| 429, 503, 504 | request repeated for up to 30 minutes |
-| 502, or a lost connection | request repeated for up to 2 minutes |
-| error response to a row | recorded in the row. The next row is sent |
-| any other error, such as a failed download | the run is `stopped`. The next run starts |
+| lost connection, or 429, 502, 503, 504 | request repeated for up to 2 minutes |
+| row rejected with 422, or failed in the model | recorded in the row |
+| failed document, or any other error, such as a failed download | the run is `stopped` |
+| model failed to load | the run is `stopped`. `marigold cache populate <name>` clears the failure |
 
-Runs that ended with an error are listed at the end. The next evaluation
-resumes them.
+The next evaluation sends the requests of stopped and failed runs again.
+Requests with a stored result are not repeated.
 
 ## application evals status
 
@@ -166,21 +176,20 @@ marigold application evals status <name>
 ```
 
 Prints progress, failures and suggested commands for investigation.
-Reads stored files. Available during an evaluation and while the
-platform is stopped.
+Reads stored files. Available while the platform is stopped.
 
 ```
   run           dataset  models             state     rows   failed
   6dd75acc8917  c        model=acme/clever  failed    40/40  3
 
 6dd75acc8917
-  3 row(s): RequestFailed: out of memory
+  3 row(s): out of memory
 
 worker w1: acme/clever (instruct), last report 4 s ago
 
 suggested commands
-  marigold application logs quiz      application errors for failed rows
-  marigold application evaluate quiz  resume unfinished runs, retry failed rows
+  marigold platform logs worker       model errors for failed rows
+  marigold application evaluate quiz  collect results, resume stopped runs, retry failed rows
 ```
 
 ### States
@@ -188,7 +197,8 @@ suggested commands
 | State | Meaning |
 |---|---|
 | `not started` | planned |
-| `running` | active. Stages: `fetching`, `preparing`, `answering` |
+| `running` | active. Stages: `fetching`, `sending`, `scoring` |
+| `queued` | requests sent. Collected by the next evaluation |
 | `stopped` | interrupted, or ended by an error. Resumed by the next evaluation |
 | `failed` | complete, with failed rows. Failed rows are retried by the next evaluation |
 | `finished` | complete, without failed rows |
@@ -227,7 +237,7 @@ Fields of a run. Null fields are omitted.
 | `application_digest` | digest of the application's files |
 | `dataset` | name, sha256, url, licence, description, notes, format, split, limit |
 | `models` | `{alias: {type, name}}` |
-| `request` | `operation` and `output_path`, when set in `[evals]` |
+| `request` | `output_path` |
 | `host` | marigold version, model settings, worker hardware and libraries |
 | `problem` | error that ended the run |
 | `summary` | row count, error count, mean scores, timings |
@@ -240,10 +250,10 @@ Fields of a row. Every row has every field.
 | `id` | row identifier in the dataset |
 | `input` | request fields |
 | `expected` | reference answer. beir: `{document id: relevance}` |
-| `output` | response, or the part selected by `output_path` |
+| `output` | model result, or the part selected by `output_path`. beir: ids of the nearest documents |
 | `scores` | `{score: value}` |
-| `seconds` | response time |
-| `usage` | model usage. Null when the application calls the model |
+| `seconds` | processing time in the worker. Excludes waiting |
+| `usage` | model usage |
 | `error` | error message. Null on success |
 
 The document contains the rows' inputs and outputs. The exporter adds no
@@ -255,6 +265,7 @@ Results are stored in the cache under `data/applications/<name>/evals/`.
 
 | File | Content |
 |---|---|
+| `<key>/requests.jsonl` | identifiers of the requests sent. Deleted when they are scored |
 | `<key>/rows.jsonl` | one record per row |
 | `<key>/state.json` | configuration and progress of an unfinished run |
 | `<key>/run.json` | configuration and summary of a finished run |
@@ -267,18 +278,16 @@ The run key is a hash of:
   `[models]` settings, from `GET /status/platform`
 - the application [digest](manifests.md)
 - the dataset sha256, scores and limit
-- the models' catalogue entries
+- the model's catalogue entry
 
 A finished run is read from storage while its key is unchanged. To
 recompute it, delete its folder. Concurrent evaluations of one run are
 rejected.
 
-Limitations:
+Requests have a `nonce`: a hash of the host and the model's catalogue
+entry. A change to either computes the results again.
 
-- Model outputs requested by an application are cached by model name and
-  request body. They are reused after a change to the host.
-- Model usage is recorded for direct model calls only.
-- A stopped worker remains in `/status/platform` for up to 3 minutes.
+A stopped worker remains in `/status/platform` for up to 3 minutes.
 
 ## Step overrides
 
@@ -288,28 +297,32 @@ A function in `evals/evaluate.py` overrides the step of the same name.
 |---|---|---|
 | `fetch` | store the dataset file at `target` and return its path | request `url` from the `fetch` application |
 | `load` | yield `Row` and `Document` records | read `format` |
-| `prepare` | load documents into the application | reject datasets with documents |
-| `submit` | send a row and return the response | call `operation` |
+| `request` | return the request fields of a `Row` or `Document`. `None` omits a `Document` | the fields of the record. `text-embedding`: title and text. `instruct`: `prompt` as a message |
+| `outputs` | yield the output of each `Row`, in order | the result at `output`. With documents: the nearest documents |
 | `score` | return `{name: number}` for an output | `score` in `data.toml` |
-| `log` | receive each row's record | none |
 
-Arguments are injected by parameter name: `target`, `dataset`, `models`,
-`application`, `key`, `case`, `documents`, `prepared`, `row`, `output`,
-`record`.
+Arguments are injected by parameter name:
+
+| Argument | Steps | Content |
+|---|---|---|
+| `dataset` | all | entry in `data.toml`, with `path` as the file on disk |
+| `model` | all | `{type, name}` |
+| `client` | all | `httpx.Client` with the platform's address |
+| `target` | `fetch` | path of the file to store |
+| `record` | `request` | `Row` or `Document` |
+| `rows` | `outputs` | list of `(Row, result)`. Failed rows are omitted |
+| `documents`, `results` | `outputs` | list of `Document`, and an iterator over their results |
+| `row`, `output` | `score` | `Row` and its output |
+
+A prompt for `instruct` models:
 
 ```python
-def prepare(documents, models, application, key):
-    name = "evals-" + key[:12]
-    application.call("create_collection", name=name, model=models["model"])
-    application.call("create_items", collection=name, items=[
-        {"id": d.id, "text": d.data["text"]} for d in documents
-    ])
-    yield {"collection": name}      # added to the fields of every row
-    application.call("delete_collection", collection=name)
+def request(record):
+    return {"temperature": 0, "messages": [
+        {"role": "system", "content": "Answer with one word: positive, negative or neutral."},
+        {"role": "user", "content": record.input["text"]},
+    ]}
 ```
-
-`application.call` maps fields to the operation's path, query or body.
-Code after `yield` runs after the last row, and on interruption.
 
 A custom loader:
 
@@ -344,8 +357,8 @@ under that name. A repackaged copy has a different sha256; supply it with
 
 ## Image
 
-`marigold-evals` contains Python, `marigold.evals`, `httpx`, `pydantic`,
-`pyyaml`, `pillow` and `psycopg2`.
+`marigold-evals` contains Python, `marigold.evals`, `httpx`, `numpy`,
+`pydantic`, `pyyaml`, `pillow` and `psycopg2`.
 
 | Path | Content | Access |
 |---|---|---|

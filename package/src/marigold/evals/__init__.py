@@ -4,8 +4,8 @@ Synopsis:
 
     python -m marigold.evals [options]
 
-Runs in the marigold-evals container and calls the application over
-HTTP. Options are those of `marigold application evaluate`, with
+Runs in the marigold-evals container. Sends requests to the platform's
+models, and scores them once the results are stored. Options are those of `marigold application evaluate`, with
 container paths.
 
 Mounts:
@@ -20,7 +20,7 @@ Environment:
     MARIGOLD_APPLICATION_NAME     application name
     MARIGOLD_APPLICATION_DIGEST   application digest
 
-Exit status: 0 when every row succeeded, otherwise 1.
+Exit status: 0 without errors, otherwise 1.
 """
 
 from marigold.evals.records import Document, Row

@@ -121,6 +121,9 @@ CMD ["uvicorn", "marigold.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
 # ---------------------------------------------------------------------------
 FROM base AS evals
 
+# Ranking by similarity.
+RUN pip install --no-cache-dir --break-system-packages "numpy>=2,<3"
+
 COPY package/src .
 
 ARG GIT_TAG=unknown

@@ -7,7 +7,7 @@
                    Open WebUI when the application adds it
     [aliases]      model parameters with initial values
                    (marigold.core.aliases)
-    [evals]        evaluated operation, output path, image
+    [evals]        evaluated models, output path, image
 
 Unknown sections and keys are errors. Host sections are rejected by
 marigold.cli.config before validation.

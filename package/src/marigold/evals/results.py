@@ -2,6 +2,7 @@
 
 Files in each run's folder:
 
+    requests.jsonl   message IDs of the requests sent, until they are scored
     rows.jsonl   one record per row
     state.json   configuration and progress of an unfinished run
     run.json     configuration and summary of a finished run
@@ -24,11 +25,13 @@ from typing import Any, Final, Literal, TextIO
 from pydantic import BaseModel, Field, model_serializer
 
 # Run states. An unfinished run that is not locked was interrupted.
+# QUEUED: every request was sent, and the results are not collected.
 # FAILED: every row was attempted and at least one returned an error.
-State = Literal["finished", "failed", "running", "stopped", "not started"]
+State = Literal["finished", "failed", "running", "queued", "stopped", "not started"]
 FINISHED: Final = "finished"
 FAILED: Final = "failed"
 RUNNING: Final = "running"
+QUEUED: Final = "queued"
 STOPPED: Final = "stopped"
 WAITING: Final = "not started"
 
@@ -172,7 +175,8 @@ def read_run(folder: Path) -> Run | None:
 
     case = json.loads(state.read_text(encoding="utf-8")) if state.exists() else {}
     stage = case.get("stage")
-    now: State = RUNNING if held(folder) else WAITING if stage == WAITING else FAILED if stage == "done" else STOPPED
+    unlocked: dict[str | None, State] = {WAITING: WAITING, QUEUED: STOPPED if case.get("problem") else QUEUED, "done": FAILED}
+    now: State = RUNNING if held(folder) else unlocked.get(stage, STOPPED)
     return Run(folder.name, now, case, read_rows(folder / "rows.jsonl"))
 
 
@@ -224,7 +228,7 @@ def as_run(run: Run) -> EvaluationRun:
     case = run.case
     dataset = case.get("dataset", {})
     models, types = case.get("models", {}), case.get("types", {})
-    request = present({"operation": case.get("operation"), "output_path": case.get("output")})
+    request = present({"output_path": dataset.get("output")})
 
     return EvaluationRun(
         key=run.key,

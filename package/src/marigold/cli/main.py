@@ -142,7 +142,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate_p = app_sub.add_parser(
         "evaluate",
-        help="run the application's evals",
+        help="evaluate the application's models: send the requests, or score the results",
     )
     evaluate_p.add_argument("target", nargs="?", default=".", help=TARGET_HELP)
     evaluate_p.add_argument("--dataset", action="append", default=[], metavar="NAME", help="dataset to run; repeatable")

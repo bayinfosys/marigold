@@ -1,20 +1,25 @@
 """Run execution.
 
+A run evaluates one model on one dataset. It has two parts:
+
+    send       submit one request per Row and Document to the model's queue
+    collect    read the results, score each Row and store the run
+
+send() stores the message IDs and returns. A later evaluation collects.
+
 Steps:
 
-    fetch     download the dataset file
-    load      yield Documents and Rows
-    prepare   load Documents into the application
-    submit    send a Row and return the output
-    score     return scores for an output
-    log       receive the record of each row
+    fetch      download the dataset file
+    load       yield Documents and Rows
+    request    return the request fields of a Document or Row
+    outputs    yield the output of each Row, from the models' results
+    score      return scores for an output
 
 A function of the same name in evals/evaluate.py overrides a step.
 Arguments are injected by parameter name; see VALUES.
 
-Results are stored in a folder named by run key. Finished runs are read
-from storage, interrupted runs resume and failed rows are retried. See
-results.py for the file layout.
+Results are stored in a folder named by run key. See results.py for the
+file layout.
 """
 
 import contextlib
@@ -35,34 +40,36 @@ from pathlib import Path
 
 import httpx
 
-from marigold.evals.application import Application, RequestFailed, SetupError
+from marigold.evals.client import Lost, Pending, Platform, RequestFailed, SetupError, parallel
 from marigold.evals.fetch import ask
 from marigold.evals.loaders import LOADERS
 from marigold.evals.plan import sha256_of
 from marigold.evals.records import Document, Row
-from marigold.evals.results import WAITING, read_rows
-from marigold.evals.scoring import find_score
+from marigold.evals.results import QUEUED, WAITING, read_rows
+from marigold.evals.scoring import cut_off, find_score
 
 VALUES = {
-    "target": "fetch: where to put the file",
+    "target": "fetch: path of the file to store",
     "dataset": "the dataset's entry in data.toml, with path as the file on disk",
-    "models": "the model for each alias, {alias: name}",
-    "application": "the application: call(operation, **fields), model(type, name, **fields)",
-    "key": "what names this case: the hash of the host, the application, the data and the models",
-    "documents": "prepare: the dataset's Documents, as an iterator",
-    "prepared": "submit: what prepare gave",
-    "row": "submit and score: the Row",
-    "output": "score: what submit returned, or the part of it that `output` names",
-    "record": "log: the row's record, as it is in rows.jsonl",
+    "model": "the model's {type, name}",
+    "client": "httpx.Client with the platform's address",
+    "record": "request: a Document or Row",
+    "rows": "outputs: list of (Row, result)",
+    "documents": "outputs: list of Documents",
+    "results": "outputs: iterator over the results of the Documents, in the same order",
+    "row": "score: the Row",
+    "output": "score: the Row's output",
 }
+
+EMBEDDINGS = {"text-embedding"}
 
 
 # ---------------------------------------------------------------------------
 # The steps
 # ---------------------------------------------------------------------------
 
-def fetch(dataset, target, application):
-    ask(application.client, dataset["url"], dataset["sha256"], target)
+def fetch(dataset, target, client):
+    ask(client, dataset["url"], dataset["sha256"], target)
     return target
 
 
@@ -75,46 +82,47 @@ def load(dataset):
     return LOADERS[dataset["format"]](dataset)
 
 
-def prepare(documents, dataset):
-    """Reject datasets with Documents.
+def request(record, model):
+    """Return the request fields, or None to omit a Document.
 
-    An override returns fields to add to every row, for example a collection
-    name. A generator may yield them; code after the yield runs as cleanup.
+    text-embedding takes the title and the text, separated by a space.
+    instruct takes the prompt as one user message.
     """
-    if next(documents, None) is not None:
-        raise SetupError(
-            f"{dataset['name']} has documents to give the application first. "
-            "Define prepare in evals/evaluate.py to store them"
-        )
+    fields = dict(record.data if isinstance(record, Document) else record.input)
+
+    if model["type"] in EMBEDDINGS and "input" not in fields:
+        text = " ".join(filter(None, [fields.get("title"), fields.get("text")])).strip()
+        return {"input": text} if text else None
+
+    if model["type"] == "instruct" and "prompt" in fields:
+        fields["messages"] = [{"role": "user", "content": fields.pop("prompt")}]
+    return fields
 
 
-def submit(row, models, application, prepared, case):
-    """Invoke the operation with the row's fields and one field per alias."""
-    fields = {**(prepared or {}), **row.input}
+def outputs(rows, documents, results, dataset, model):
+    """Yield one output per Row.
 
-    if case["operation"]:
-        taken = application.accepts(case["operation"])
-        fields.update((alias, name) for alias, name in models.items() if alias in taken)
-        return application.call(case["operation"], **fields)
+    Without Documents: the result, or the part of it that `output` names.
+    With Documents: the ids of the nearest Documents, by embedding.
+    """
+    if not documents:
+        for _, result in rows:
+            yield part(result, dataset["output"])
+        return
 
-    if len(models) != 1:
-        raise SetupError(
-            f"a row goes to one model, and there are aliases for {', '.join(models)}. "
-            "Define submit in evals/evaluate.py to use them together"
-        )
-    (alias,) = models
-    return application.model(case["types"][alias], models[alias], **fields)
+    from marigold.evals.ranking import nearest
+
+    yield from nearest(
+        [result["embedding"] for _, result in rows], (result["embedding"] for result in results),
+        [document.id for document in documents], cut_off(dataset["score"]),
+    )
 
 
 def score(output, row, dataset):
     return {name: find_score(name)(output, row.expected) for name in dataset["score"]}
 
 
-def log(record):
-    pass
-
-
-STEPS = {f.__name__: f for f in (fetch, load, prepare, submit, score, log)}
+STEPS = {f.__name__: f for f in (fetch, load, request, outputs, score)}
 
 
 def steps(folder: Path) -> dict:
@@ -150,33 +158,32 @@ def run_step(function, values: dict):
 
 
 # ---------------------------------------------------------------------------
-# One case
+# One run
 # ---------------------------------------------------------------------------
 
 def part(value, path: str | None):
-    """Select part of a response by path, for example "items.id" or "choices.0.content"."""
-    for step in path.split(".") if path else []:
-        if isinstance(value, list) and not step.isdigit():
-            value = [item[step] for item in value]
-        else:
+    """Select part of a result by path, for example "label" or "choices.0.content"."""
+    try:
+        for step in path.split(".") if path else []:
             value = value[int(step) if isinstance(value, list) else step]
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise SetupError(f'output = "{path}" is not in the result: {json.dumps(value)[:300]}') from None
     return value
-
-
-def earlier_rows(path: Path) -> dict[str, dict]:
-    """Return the successful rows of an interrupted run."""
-    return {record["id"]: record for record in read_rows(path) if record["error"] is None}
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def write_whole(path: Path, content: dict) -> None:
-    """Write a JSON file atomically."""
+def write_whole(path: Path, content: str) -> None:
+    """Write a file atomically."""
     part = path.with_suffix(".part")
-    part.write_text(json.dumps(content, indent=2, ensure_ascii=False), encoding="utf-8")
+    part.write_text(content, encoding="utf-8")
     part.rename(path)
+
+
+def as_lines(records: list[dict]) -> str:
+    return "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
 
 
 class State:
@@ -185,12 +192,15 @@ class State:
     def __init__(self, case: dict, folder: Path):
         self.path = folder / "state.json"
         earlier = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
-        self.content = {**case, "total": earlier.get("total"), "started_at": earlier.get("started_at")}
+        self.content = {
+            **case, "stage": earlier.get("stage", WAITING),
+            "total": earlier.get("total"), "started_at": earlier.get("started_at"),
+        }
 
     def write(self, stage: str, **more) -> None:
-        """Store the stage: WAITING, fetching, preparing, answering or done."""
+        """Store the stage: WAITING, fetching, sending, QUEUED, scoring or done."""
         self.content = {**self.content, "problem": None, **more, "stage": stage, "stage_at": now()}
-        write_whole(self.path, self.content)
+        write_whole(self.path, json.dumps(self.content, indent=2, ensure_ascii=False))
 
 
 def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
@@ -220,8 +230,8 @@ def data_file(dataset: dict, own_steps: dict, kept: Path, values: dict) -> str:
     return str(file)
 
 
-def check(case: dict, own_steps: dict, application: Application):
-    """Reject configurations with no scores, or with aliases the operation ignores."""
+def check(case: dict, own_steps: dict) -> None:
+    """Reject a dataset without scores."""
     dataset = case["dataset"]
 
     if own_steps["score"] is score:
@@ -230,22 +240,122 @@ def check(case: dict, own_steps: dict, application: Application):
         for name in dataset["score"]:
             find_score(name)
 
-    if case["operation"] and own_steps["submit"] is submit and own_steps["prepare"] is prepare:
-        if ignored := sorted(set(case["models"]) - application.accepts(case["operation"])):
-            raise SetupError(
-                f"{case['operation']} has no field for the alias {', '.join(ignored)}, so the application "
-                "would use the same model each time. Name the alias as the field is named, or give "
-                "the model to the application in prepare or submit, in evals/evaluate.py"
-            )
+
+def read_records(own_steps: dict, values: dict) -> tuple[list[Row], list[Document]]:
+    """Return the dataset's Rows, up to its limit, and its Documents."""
+    dataset, rows, documents = values["dataset"], [], []
+
+    for record in run_step(own_steps["load"], values):
+        (rows if isinstance(record, Row) else documents).append(record)
+
+    rows = rows[:dataset["limit"]]
+
+    for kind, records in (("rows", rows), ("documents", documents)):
+        if len({record.id for record in records}) != len(records):
+            raise SetupError(f"{dataset['name']} has two {kind} with the same id")
+    if not rows:
+        raise SetupError(f"{dataset['name']} has no rows")
+    if documents and own_steps["outputs"] is outputs and values["model"]["type"] not in EMBEDDINGS:
+        raise SetupError(
+            f"{dataset['name']} has documents, and {values['model']['type']} gives no embeddings. "
+            "An outputs function in evals/evaluate.py can use them"
+        )
+    return rows, documents
 
 
-def run_case(case: dict, own_steps: dict, application: Application, results: Path) -> dict:
-    """Execute a run, or read a finished one. Return its summary."""
+def send(records: list, case: dict, own_steps: dict, values: dict, platform: Platform) -> list[dict]:
+    """Submit a request per record. Return {id, kind, message_id, error} for each.
+
+    Requests rejected as invalid have an error and no message ID. Omitted
+    Documents are not returned.
+    """
+    model = values["model"]
+    requests = ((record, run_step(own_steps["request"], {**values, "record": record})) for record in records)
+
+    def submit(pair) -> dict:
+        record, fields = pair
+        entry = {"id": record.id, "kind": type(record).__name__, "message_id": None, "error": None}
+        try:
+            entry["message_id"] = platform.submit(model["type"], model["name"], {
+                **fields, "application_id": case["name"], "nonce": case["nonce"],
+            })
+        except RequestFailed as e:
+            if e.status_code != 422:
+                raise
+            entry["error"] = str(e)
+        return entry
+
+    sent = list(parallel(submit, ((record, fields) for record, fields in requests if fields is not None)))
+
+    if missing := {r.id for r in records if isinstance(r, Row)} - {e["id"] for e in sent if e["kind"] == "Row"}:
+        raise SetupError(f"request() returned nothing for the row {min(missing)}")
+    return sent
+
+
+def collect(
+    rows: list[Row], documents: list[Document], sent: list[dict], own_steps: dict, values: dict, platform: Platform,
+) -> list[dict]:
+    """Return the scored record of every Row. Raises Pending while results are missing."""
+    # Queues are in order of submission: the last result is the last to arrive.
+    if last := next((entry for entry in reversed(sent) if entry["message_id"]), None):
+        platform.result(last["message_id"])
+
+    def answer(entry: dict) -> tuple[dict | None, str | None]:
+        """Return (result, error)."""
+        if entry["error"]:
+            return None, entry["error"]
+        answer = platform.result(entry["message_id"])
+        if answer["status"] == "complete":
+            return answer["result"], None
+        return None, str((answer.get("result") or {}).get("error") or "the model failed")
+
+    of = {(entry["kind"], entry["id"]): entry for entry in sent}
+    answers = list(parallel(answer, [of["Row", row.id] for row in rows]))
+    good = [(row, result) for row, (result, error) in zip(rows, answers) if error is None]
+    used = [document for document in documents if ("Document", document.id) in of]
+
+    def embedded():
+        for document, (result, error) in zip(used, parallel(answer, [of["Document", d.id] for d in used])):
+            if error:
+                raise SetupError(f"document {document.id}: {error}")
+            yield result
+
+    given = iter(run_step(own_steps["outputs"], {**values, "rows": good, "documents": used, "results": embedded()}) if good else ())
+    records = []
+
+    for row, (result, error) in zip(rows, answers):
+        usage = (result or {}).get("usage")
+        record = {
+            "id": row.id, "input": row.input, "expected": row.expected, "output": None, "scores": {},
+            "seconds": usage["duration"] / 1000 if usage else None, "usage": usage, "error": error,
+        }
+        if error is None:
+            output = next(given)
+            try:
+                record["scores"] = {
+                    name: float(value)
+                    for name, value in run_step(own_steps["score"], {**values, "row": row, "output": output}).items()
+                }
+                json.dumps(output)
+                record["output"] = output
+            except Exception as e:      # recorded per row
+                record.update(error=f"{type(e).__name__}: {e}", scores={})
+        records.append(record)
+
+    return records
+
+
+def run_case(case: dict, own_steps: dict, platform: Platform, results: Path) -> str:
+    """Take a run as far as possible. Return "stored", "scored" or QUEUED.
+
+    Sets case["summary"] when the run is complete.
+    """
     folder = results / case["key"]
-    finished = folder / "run.json"
+    finished, requests = folder / "run.json", folder / "requests.jsonl"
 
     if finished.exists():
-        return {**json.loads(finished.read_text())["summary"], "stored": True}
+        case["summary"] = json.loads(finished.read_text(encoding="utf-8"))["summary"]
+        return "stored"
 
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -253,22 +363,51 @@ def run_case(case: dict, own_steps: dict, application: Application, results: Pat
         state = State(case, folder)
 
         try:
-            check(case, own_steps, application)
-            summary = run_rows(case, own_steps, application, results, state)
+            check(case, own_steps)
+            dataset = dict(case["dataset"])
+            (alias,) = case["models"]
+            values = {
+                "dataset": dataset, "client": platform.client,
+                "model": {"type": case["types"][alias], "name": case["models"][alias]},
+            }
+            if not requests.exists():
+                state.write("fetching", started_at=now())
+            dataset["path"] = data_file(dataset, own_steps, results / "data", values)
+            rows, documents = read_records(own_steps, values)
+
+            for attempt in (1, 2):
+                if not requests.exists():
+                    state.write("sending", total=len(rows))
+                    write_whole(requests, as_lines(send([*documents, *rows], case, own_steps, values, platform)))
+                    state.write(QUEUED)
+                try:
+                    records = collect(rows, documents, read_rows(requests), own_steps, values, platform)
+                    break
+                except Pending:
+                    return QUEUED
+                except Lost:            # expired, or another database
+                    requests.unlink()
+                    if attempt == 2:
+                        raise SetupError("the platform does not keep the results") from None
         except Exception as e:
+            requests.unlink(missing_ok=True)        # sent again by the next evaluation
             state.write(state.content["stage"], problem=str(e) or type(e).__name__)
             raise
+
+        write_whole(folder / "rows.jsonl", as_lines(records))
+        case["summary"] = summary = summarise(records)
+        requests.unlink()
 
         if summary["errors"]:
             state.write("done")
         else:
-            write_whole(finished, {
-                **case, "total": summary["rows"], "summary": summary,
+            write_whole(finished, json.dumps({
+                **case, "total": summary["rows"],
                 "started_at": state.content["started_at"], "finished_at": now(),
-            })
+            }, indent=2, ensure_ascii=False))
             state.path.unlink()
 
-    return {**summary, "stored": False}
+    return "scored"
 
 
 @contextlib.contextmanager
@@ -293,109 +432,10 @@ def alone(folder: Path):
         os.close(handle)
 
 
-def run_rows(case: dict, own_steps: dict, application: Application, results: Path, state: State) -> dict:
-    """Submit and score every row. Return the summary."""
-    rows_file = results / case["key"] / "rows.jsonl"
-    dataset = dict(case["dataset"])
-    values = {"dataset": dataset, "models": case["models"], "application": application, "key": case["key"], "case": case}
-    state.write("fetching", started_at=state.content["started_at"] or now())
-    dataset["path"] = data_file(dataset, own_steps, results / "data", values)
-
-    def records(kind):
-        return (r for r in run_step(own_steps["load"], values) if isinstance(r, kind))
-
-    total = sum(1 for _ in records(Row))
-    state.write("preparing", total=min(total, dataset["limit"] or total))
-    done = earlier_rows(rows_file)
-    started = time.monotonic()
-
-    # A generator resumes after the last row for cleanup.
-    preparing = run_step(own_steps["prepare"], {**values, "documents": records(Document)})
-    generator = preparing if inspect.isgenerator(preparing) else None
-    values["prepared"] = next(generator, None) if generator else preparing
-    prepare_seconds = time.monotonic() - started
-
-    answered = []
-    state.write("answering")
-
-    try:
-        with open(rows_file, "w", encoding="utf-8") as f:
-            for record in done.values():        # preserve completed rows
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            f.flush()
-
-            seen = set()
-
-            for number, row in enumerate(records(Row), 1):
-                if dataset["limit"] and number > dataset["limit"]:
-                    break
-                if row.id in seen:
-                    raise SetupError(f"{dataset['name']} has two rows with the id {row.id}")
-                seen.add(row.id)
-
-                if row.id in done:
-                    answered.append(done[row.id])
-                    continue
-
-                record = run_row(row, case, own_steps, values)
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                f.flush()
-                run_step(own_steps["log"], {**values, "record": record})
-                answered.append(record)
-                progress(number, answered)
-    finally:
-        if generator:
-            next(generator, None)
-
-    if not answered:
-        raise SetupError(f"{dataset['name']} has no rows")
-
-    return summarise(answered, prepare_seconds)
-
-
-def run_row(row: Row, case: dict, own_steps: dict, values: dict) -> dict:
-    record = {
-        "id": row.id, "input": row.input, "expected": row.expected,
-        "output": None, "scores": {}, "seconds": None, "usage": None, "error": None,
-    }
-    started = time.monotonic()
-
-    try:
-        answer = run_step(own_steps["submit"], {**values, "row": row})
-        record["seconds"] = round(time.monotonic() - started, 4)
-
-        # Usage is available from models only. Applications do not report it.
-        if not case["operation"] and isinstance(answer, dict):
-            record["usage"] = answer.get("usage")
-
-        try:
-            record["output"] = part(answer, case["output"])
-        except (KeyError, IndexError, TypeError, ValueError):
-            raise SetupError(
-                f"output = \"{case['output']}\" is not in the answer: {json.dumps(answer)[:300]}"
-            ) from None
-
-        record["scores"] = {
-            name: float(value)
-            for name, value in run_step(
-                own_steps["score"], {**values, "row": row, "output": record["output"]}
-            ).items()
-        }
-        json.dumps(record["output"])
-    except SetupError:
-        raise
-    except Exception as e:      # record per row and continue
-        record["error"] = f"{type(e).__name__}: {e}"
-        record["output"] = None
-        record["scores"] = {}
-
-    return record
-
-
-def summarise(records: list[dict], prepare_seconds: float) -> dict:
+def summarise(records: list[dict]) -> dict:
     """Return mean scores and timings. Failed rows score 0."""
     names = list(dict.fromkeys(name for record in records for name in record["scores"]))
-    times = [record["seconds"] for record in records if record["error"] is None]
+    times = [record["seconds"] for record in records if record["seconds"] is not None]
     inference = [r["usage"]["inference"] for r in records if (r["usage"] or {}).get("inference") is not None]
 
     return {
@@ -404,19 +444,12 @@ def summarise(records: list[dict], prepare_seconds: float) -> dict:
         "scores": {name: sum(r["scores"].get(name, 0.0) for r in records) / len(records) for name in names},
         "median_seconds": statistics.median(times) if times else None,
         "median_inference_ms": statistics.median(inference) if inference else None,
-        "prepare_seconds": round(prepare_seconds, 3),
     }
 
 
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
-
-def progress(number: int, results: list[dict]):
-    if sys.stderr.isatty():
-        failed = sum(r["error"] is not None for r in results)
-        print(f"\r  row {number}, {failed} failed", end="", file=sys.stderr, flush=True)
-
 
 def table(cases: list[dict]) -> list[list[str]]:
     """Return the result table of a dataset, sorted by its first score.
@@ -450,12 +483,13 @@ def show(title: str, rows: list[list[str]]):
         print("  " + "  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
 
 
-def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path) -> int:
-    """Execute every run and print a table per dataset. Return the exit status.
+def run(cases: list[dict], name: str, platform: Platform, evals: Path, results: Path) -> int:
+    """Take every run as far as possible and print a table per dataset. Return the exit status.
 
     A run that ends with an error is reported, and the next one starts.
     """
     own_steps = steps(evals)
+    done, queued, ended = [], [], []
 
     for case in cases:
         folder = results / case["key"]
@@ -465,38 +499,37 @@ def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path)
             State(case, folder).write(WAITING)
 
     for number, case in enumerate(cases, 1):
-        application = Application(platform, name, case["key"])
-        models = ", ".join(f"{alias}={model}" for alias, model in case["models"].items())
-        print(f"[{number}/{len(cases)}] {case['dataset']['name']}  {models}", file=sys.stderr, flush=True)
-
+        print(
+            f"[{number}/{len(cases)}] {case['dataset']['name']}  {' '.join(case['models'].values())}: ",
+            end="", file=sys.stderr, flush=True,
+        )
         try:
-            case["summary"] = run_case(case, own_steps, application, results)
+            progress = run_case(case, own_steps, platform, results)
         except Exception as e:
+            print(f"ended: {str(e) or type(e).__name__}", file=sys.stderr, flush=True)
             if not isinstance(e, (SetupError, RequestFailed, httpx.HTTPError, zipfile.BadZipFile)):
                 traceback.print_exc()
-
-            case["problem"] = str(e) or type(e).__name__
-            print(f"  ended: {case['problem']}", file=sys.stderr, flush=True)
+            ended.append(case)
             continue
 
-        if sys.stderr.isatty():
-            print("\r", end="", file=sys.stderr)
-        if case["summary"]["stored"]:
-            print("  nothing has changed: read from the stored results", file=sys.stderr)
+        print(progress, file=sys.stderr, flush=True)
+        (queued if progress == QUEUED else done).append(case)
 
     with open(results / "summary.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        done = [case for case in cases if "summary" in case]
-
         for dataset in dict.fromkeys(case["dataset"]["name"] for case in done):
             rows = table([case for case in done if case["dataset"]["name"] == dataset])
             show(dataset, rows)
             writer.writerows([["dataset", *rows[0]], *([dataset, *row] for row in rows[1:])])
 
-    if ended := [case for case in cases if "problem" in case]:
-        print(f"\n{len(ended)} evaluation(s) ended with an error:", file=sys.stderr)
-        for case in ended:
-            print(f"  {case['key'][:12]}  {case['dataset']['name']}  {' '.join(case['models'].values())}", file=sys.stderr)
-        print(f"marigold application evals status {name} shows the errors. Evaluate again to resume", file=sys.stderr)
-
+    if queued:
+        print(
+            f"\n{len(queued)} evaluation(s) queued: marigold status queues\n"
+            "Evaluate again to collect the results", file=sys.stderr,
+        )
+    if ended:
+        print(
+            f"\n{len(ended)} evaluation(s) ended with an error: marigold application evals status {name}\n"
+            "Evaluate again to resume them", file=sys.stderr,
+        )
     return 1 if ended or any(case["summary"]["errors"] for case in done) else 0
