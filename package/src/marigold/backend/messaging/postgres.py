@@ -14,7 +14,7 @@ import psycopg2
 import psycopg2.extensions
 import psycopg2.extras
 
-from marigold.core.messaging import QueueBackend
+from marigold.core.messaging import QueueBackend, QueueContent
 
 logger = logging.getLogger(__name__)
 
@@ -157,3 +157,15 @@ class PostgresQueueBackend(QueueBackend):
         with self._conn.cursor() as cur:
             cur.execute(f"SELECT COUNT(*) FROM {t} WHERE visible_at <= now()")
             return cur.fetchone()[0]
+
+    def content(self, queue: str) -> QueueContent:
+        t = self._table(queue)
+        with self._conn.cursor() as cur:
+            cur.execute(f"""
+                SELECT count(*) FILTER (WHERE visible_at <= now()),
+                       count(*) FILTER (WHERE visible_at > now()),
+                       min(created_at) FILTER (WHERE visible_at <= now())
+                FROM {t}
+            """)
+            waiting, running, oldest = cur.fetchone()
+        return QueueContent(waiting, running, oldest.isoformat() if oldest else None)

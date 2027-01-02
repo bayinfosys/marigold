@@ -158,6 +158,28 @@ class WorkerReport(BaseModel):
     environment: Hardware | None
 
 
+class QueueStatus(BaseModel):
+    """Requests of one model. Times are ISO 8601."""
+
+    model_type: str
+    model_name: str
+    failed_reason: str | None = Field(description="error of the last load. The model accepts no requests")
+
+    waiting: int
+    running: int = Field(description="claimed by a worker and not ended")
+    oldest_at: str | None = Field(description="time at which the oldest waiting request was queued")
+    last_queued_at: str | None
+    last_dequeued_at: str | None
+
+    period: int = Field(description="seconds over which requests are counted")
+    queued: int = Field(description="requests queued in the period")
+    completed: int = Field(description="requests completed in the period")
+    failed: int = Field(description="requests ended with an error in the period")
+    remaining_seconds: float | None = Field(
+        description="time to end the waiting and running requests at the rate of the period. Null without a rate"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Catalogue
 # ---------------------------------------------------------------------------

@@ -88,6 +88,14 @@ def build_parser() -> argparse.ArgumentParser:
     status_platform_p = status_sub.add_parser("platform", help="show containers, version and workers")
     status_platform_p.set_defaults(func=commands.cmd_status_platform)
 
+    status_queues_p = status_sub.add_parser("queues", help="show waiting and running requests of each model")
+    status_queues_p.add_argument(
+        "--period", type=int, metavar="SECONDS", default=300,
+        help="period over which requests are counted; default 300",
+    )
+    status_queues_p.add_argument("--all", action="store_true", help="include models without requests in the period")
+    status_queues_p.set_defaults(func=commands.cmd_status_queues)
+
     def usage_filters(default) -> argparse.ArgumentParser:
         parent = argparse.ArgumentParser(add_help=False, argument_default=default)
         parent.add_argument("--model", metavar="NAME", help="model name")

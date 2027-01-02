@@ -9,6 +9,16 @@ Notification: each message is delivered to current subscribers. Delivery
 to others is not guaranteed.
 """
 
+from typing import NamedTuple
+
+
+class QueueContent(NamedTuple):
+    """Messages of a queue. oldest_at is the ISO 8601 time at which the oldest waiting message was sent."""
+
+    waiting: int
+    running: int
+    oldest_at: str | None
+
 
 class QueueBackend:
     """Point-to-point work queue. Messages are retained until deleted."""
@@ -60,6 +70,14 @@ class QueueBackend:
 
     def depth(self, queue: str) -> int:
         """Return the approximate number of visible messages.
+
+        Args:
+            queue: Queue name.
+        """
+        raise NotImplementedError
+
+    def content(self, queue: str) -> QueueContent:
+        """Count the waiting messages, and the messages claimed and not deleted.
 
         Args:
             queue: Queue name.

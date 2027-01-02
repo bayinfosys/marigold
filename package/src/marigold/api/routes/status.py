@@ -12,8 +12,9 @@ from fastapi.responses import StreamingResponse
 from marigold.api.auth import apikey_auth
 from marigold.core import usage
 from marigold.core.database import get_database_connection
+from marigold.core.queue_status import PERIOD, queue_statuses
 from marigold.core.responses import (
-    LoadedModel, PlatformStatus, ServiceStatus, UsageDocument, UsageTotals, WorkerReport,
+    LoadedModel, PlatformStatus, QueueStatus, ServiceStatus, UsageDocument, UsageTotals, WorkerReport,
 )
 from marigold.core.worker_status import distinct_hardware, hardware_of, running_workers
 
@@ -77,6 +78,21 @@ def workers(request: Request, user=Security(apikey_auth)) -> list[WorkerReport]:
         )
         for report, environment in running_workers(state.table_backend, state.workers_table)
     ]
+
+
+@router.get("/status/queues")
+def queues(
+    request: Request,
+    period: Annotated[int, Query(ge=1, le=86400, description="Seconds over which requests are counted.")] = PERIOD,
+    user=Security(apikey_auth),
+) -> list[QueueStatus]:
+    """Return the waiting and running requests, and the throughput, of each model."""
+    state = request.app.state
+
+    return queue_statuses(
+        state.database, state.table_backend, state.queue_backend,
+        state.model_catalogue_table, state.events_table, period=period,
+    )
 
 
 Model = Annotated[str | None, Query(description="Model name.")]

@@ -21,7 +21,8 @@ from pydantic import TypeAdapter, ValidationError
 
 from marigold.core import model_cache
 from marigold.core.responses import (
-    Hardware, ModelDetail, ModelSummary, Percentiles, PlatformStatus, ServiceStatus, UsageTotals, WorkerReport,
+    Hardware, ModelDetail, ModelSummary, Percentiles, PlatformStatus, QueueStatus, ServiceStatus, UsageTotals,
+    WorkerReport,
 )
 
 from marigold.cli import applications, archives, databases, manifest, registries, registry
@@ -356,6 +357,30 @@ def _print_status(base: str):
 
     if not workers:
         print("  no worker has reported in the last few minutes")
+
+
+def cmd_status_queues(args):
+    """Print the waiting and running requests of each model."""
+    queues = _api_get(load_host_config().api_url(), "/status/queues", list[QueueStatus], period=args.period)
+    shown = [q for q in queues if args.all or q.waiting or q.running or q.queued or q.completed or q.failed]
+
+    if not shown:
+        print(f"no requests in the last {_duration(args.period)}")
+        return
+
+    lines = [[
+        "model", "type", "waiting", "running", "oldest", "last queued", "last dequeued",
+        "queued", "completed", "failed", "remaining",
+    ]]
+    for q in shown:
+        lines.append([
+            q.model_name, q.model_type, str(q.waiting), str(q.running),
+            *(_since(time) if time else "-" for time in (q.oldest_at, q.last_queued_at, q.last_dequeued_at)),
+            str(q.queued), str(q.completed), str(q.failed),
+            "load failed" if q.failed_reason else "?" if q.remaining_seconds is None else _duration(q.remaining_seconds),
+        ])
+    _print_table(lines)
+    print(f"\nqueued, completed and failed: last {_duration(args.period)}")
 
 
 def _usage_filters(args) -> dict:
@@ -695,7 +720,11 @@ def _evals_suggestions(name: str, runs: list[results.EvaluationStatus]) -> dict[
 
 
 def _since(when: str) -> str:
-    seconds = int((datetime.now(timezone.utc) - datetime.fromisoformat(when)).total_seconds())
+    return _duration((datetime.now(timezone.utc) - datetime.fromisoformat(when)).total_seconds())
+
+
+def _duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
     return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min" if seconds < 7200 else f"{seconds // 3600} h"
 
 
