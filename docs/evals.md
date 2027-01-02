@@ -314,6 +314,10 @@ Arguments are injected by parameter name:
 | `documents`, `results` | `outputs` | list of `Document`, and an iterator over their results |
 | `row`, `output` | `score` | `Row` and its output |
 
+`evaluate.py` can import modules of `evals/` and of the application, such
+as the one that holds its prompts. They can use the packages of the
+[image](#image) only.
+
 A prompt for `instruct` models:
 
 ```python
@@ -362,7 +366,7 @@ under that name. A repackaged copy has a different sha256; supply it with
 
 | Path | Content | Access |
 |---|---|---|
-| `/application` | `marigold.toml`, `models.yaml`, `evals/` | read-only |
+| `/application` | files of the application | read-only |
 | `/added` | `--add-data` and `--add-models` files | read-only |
 | `/results` | results folder | read-write |
 | `/tmp` | temporary files | read-write |

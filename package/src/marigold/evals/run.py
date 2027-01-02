@@ -132,7 +132,10 @@ def steps(folder: Path) -> dict:
     if not path.exists():
         return dict(STEPS)
 
-    sys.path.insert(0, str(folder))     # allow imports from evals/
+    # Allow imports from evals/ and from the application. Installed packages
+    # have precedence over the application's modules.
+    sys.path.insert(0, str(folder))
+    sys.path.append(str(folder.parent))
     spec = importlib.util.spec_from_file_location("evaluate", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules["evaluate"] = module

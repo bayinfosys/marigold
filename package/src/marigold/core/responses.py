@@ -171,14 +171,6 @@ class QueueStatus(BaseModel):
     last_queued_at: str | None
     last_dequeued_at: str | None
 
-    period: int = Field(description="seconds over which requests are counted")
-    queued: int = Field(description="requests queued in the period")
-    completed: int = Field(description="requests completed in the period")
-    failed: int = Field(description="requests ended with an error in the period")
-    remaining_seconds: float | None = Field(
-        description="time to end the waiting and running requests at the rate of the period. Null without a rate"
-    )
-
 
 # ---------------------------------------------------------------------------
 # Catalogue

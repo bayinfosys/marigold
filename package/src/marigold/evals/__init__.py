@@ -10,7 +10,7 @@ container paths.
 
 Mounts:
 
-    /application    marigold.toml, models.yaml files and evals/; read-only
+    /application    files of the application; read-only
     /added          files from --add-data and --add-models; read-only
     /results        results; read-write
 

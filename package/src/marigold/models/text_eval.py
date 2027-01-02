@@ -34,15 +34,28 @@ def _is_token_classification(model) -> bool:
     return "TokenClassification" in type(model).__name__
 
 
-def load_text_eval(modelname: str, cache_dir: str = None, **kwargs) -> ModelLoaderResult:
-    """Load a token classification model, or a sequence classification model if unsupported."""
-    from transformers import (AutoModelForSequenceClassification,
-                              AutoModelForTokenClassification)
-    from transformers import AutoTokenizer as T
-    try:
-        return standard_loader(T, AutoModelForTokenClassification, modelname, cache_dir=cache_dir, **kwargs)
-    except Exception:
-        return standard_loader(T, AutoModelForSequenceClassification, modelname, cache_dir=cache_dir, **kwargs)
+def load_text_eval(
+    modelname: str, cache_dir: str = None, local_files_only: bool = True, *, settings: ModelSettings, **kwargs
+) -> ModelLoaderResult:
+    """Load a classifier with the architecture that the model's configuration declares.
+
+    from_pretrained() loads a sequence classifier as a token classifier
+    without an error, and with incorrect results.
+    """
+    from transformers import (AutoConfig, AutoModelForSequenceClassification,
+                              AutoModelForTokenClassification, AutoTokenizer)
+
+    config = AutoConfig.from_pretrained(
+        modelname, cache_dir=cache_dir, local_files_only=local_files_only,
+        trust_remote_code=bool(settings.trust_remote_code),
+    )
+    declared = " ".join(config.architectures or [])
+    model_class = AutoModelForTokenClassification if "TokenClassification" in declared else AutoModelForSequenceClassification
+
+    return standard_loader(
+        AutoTokenizer, model_class, modelname,
+        cache_dir=cache_dir, local_files_only=local_files_only, settings=settings, **kwargs,
+    )
 
 
 @model_spec(ModelType.TEXT_EVAL, loader=load_text_eval)

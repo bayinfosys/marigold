@@ -148,7 +148,7 @@ Example, with a subset of the fields:
 | `GET /status` | version, start time and database status. 503 without a database connection | `marigold status platform` |
 | `GET /status/platform` | version, host `[models]` settings, and the hardware, drivers and library versions of running workers | `marigold status platform` |
 | `GET /status/workers` | running workers, each with its loaded model, settings, dtype and bytes per device | `marigold status platform` |
-| `GET /status/queues?period=300` | waiting and running requests, last activity and throughput of each model | `marigold status queues` |
+| `GET /status/queues` | waiting and running requests of each model, and its latest activity | `marigold status queues` |
 | `GET /status/usage` | usage totals for each model and application | `marigold status usage` |
 | `GET /status/usage/export?format=csv` | one record per request; `format` is `csv` (default) or `json` | `marigold status usage export` |
 
@@ -163,7 +163,6 @@ last report.
 
 ```sh
 marigold status queues
-marigold status queues --period 3600 --all
 watch marigold status queues
 ```
 
@@ -175,14 +174,10 @@ One entry per model in the catalogue, longest queue first:
 | `running` | requests claimed by a worker and not ended |
 | `oldest_at` | time at which the oldest waiting request was queued |
 | `last_queued_at`, `last_dequeued_at` | latest submission, and latest request claimed by a worker |
-| `queued`, `completed`, `failed` | requests in the last `period` seconds. Default 300 |
-| `remaining_seconds` | time to end the waiting and running requests at the rate of the period. `null` without a rate |
 | `failed_reason` | error of the last load. The model accepts no requests |
 
-Requests answered from stored results are not queued, and not counted.
-Work that an application has not submitted yet is not included. The
-command omits models without requests in the period, unless `--all` is
-given.
+Requests answered from stored results are not queued. Work that an
+application has not submitted yet is not included.
 
 ### Usage
 

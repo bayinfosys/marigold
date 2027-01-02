@@ -361,26 +361,16 @@ def _print_status(base: str):
 
 def cmd_status_queues(args):
     """Print the waiting and running requests of each model."""
-    queues = _api_get(load_host_config().api_url(), "/status/queues", list[QueueStatus], period=args.period)
-    shown = [q for q in queues if args.all or q.waiting or q.running or q.queued or q.completed or q.failed]
+    queues = _api_get(load_host_config().api_url(), "/status/queues", list[QueueStatus])
 
-    if not shown:
-        print(f"no requests in the last {_duration(args.period)}")
-        return
-
-    lines = [[
-        "model", "type", "waiting", "running", "oldest", "last queued", "last dequeued",
-        "queued", "completed", "failed", "remaining",
-    ]]
-    for q in shown:
+    lines = [["model", "type", "waiting", "running", "oldest", "last queued", "last dequeued", "problem"]]
+    for q in queues:
         lines.append([
             q.model_name, q.model_type, str(q.waiting), str(q.running),
             *(_since(time) if time else "-" for time in (q.oldest_at, q.last_queued_at, q.last_dequeued_at)),
-            str(q.queued), str(q.completed), str(q.failed),
-            "load failed" if q.failed_reason else "?" if q.remaining_seconds is None else _duration(q.remaining_seconds),
+            "load failed" if q.failed_reason else "-",
         ])
     _print_table(lines)
-    print(f"\nqueued, completed and failed: last {_duration(args.period)}")
 
 
 def _usage_filters(args) -> dict:
@@ -573,18 +563,13 @@ def _existing_file(name: str) -> Path:
     return path
 
 
-def _evals_run(application_dir: Path, config: dict, args) -> tuple[list[str], list[str]]:
+def _evals_run(application_dir: Path, args) -> tuple[list[str], list[str]]:
     """Return (mounts, options) for the evals container.
 
     Mounts are read-only. Files from --add-data are mounted with their
     folder, since their paths are relative to it.
     """
-    shown = [application_dir / "marigold.toml", application_dir / "evals"]
-
-    if setting(config, "application", "models_yaml") or (application_dir / "models.yaml").exists():
-        shown += applications.models_yaml_paths(application_dir, config)
-
-    mounts = {f"/application/{path.relative_to(application_dir)}": path for path in shown if path.exists()}
+    mounts = {"/application": application_dir}
     options = []
 
     for option, values in (("--dataset", args.dataset), ("--alias", args.alias)):
@@ -617,7 +602,7 @@ def cmd_application_evaluate(args):
     application_dir, config, env = _application(args.target)
     name = env["MARIGOLD_APPLICATION_NAME"]
 
-    mounts, options = _evals_run(application_dir, config, args)
+    mounts, options = _evals_run(application_dir, args)
     folder = _evals_results(config, name)
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -700,7 +685,7 @@ def _evals_suggestions(name: str, runs: list[results.EvaluationStatus]) -> dict[
         suggestions[f"marigold application evaluate {name}"] = "collect results, resume stopped runs, retry failed rows"
 
     if results.QUEUED in states:
-        suggestions["marigold status queues"] = "requests that wait, and the time remaining"
+        suggestions["marigold status queues"] = "requests that wait for a model"
 
     return suggestions
 
