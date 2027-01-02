@@ -1,5 +1,6 @@
 """HTTP client for the application under evaluation."""
 
+import sys
 import time
 
 from urllib.parse import quote
@@ -10,6 +11,9 @@ import httpx
 PATIENCE = 1800
 RETRY_EVERY = 3
 BUSY = {429, 503, 504}
+
+# Retry limit for a lost connection and for 502, in seconds. Covers a restart.
+RECONNECT = 120
 
 METHODS = ("get", "post", "put", "patch", "delete")
 
@@ -35,12 +39,38 @@ class Application:
         self.base = f"/apps/{name}/api"
         self._document: dict | None = None
 
-    def request(self, method: str, path: str, **kwargs) -> httpx.Response:
-        """Send a request. Retry on 429, 503 and 504 for up to PATIENCE seconds."""
+    def _send(self, method: str, path: str, reconnect: float, **kwargs) -> httpx.Response:
+        """Send a request. Retry on 502 and after a lost connection for up to reconnect seconds."""
+        deadline = time.monotonic() + reconnect
+        said = False
+
+        while True:
+            try:
+                response = self.client.request(method, path, **kwargs)
+                if response.status_code != 502 or time.monotonic() >= deadline:
+                    return response
+                problem = f"HTTP 502: {response.text[:200]}"
+            except (httpx.NetworkError, httpx.RemoteProtocolError) as e:
+                if time.monotonic() >= deadline:
+                    raise
+                problem = str(e) or type(e).__name__
+
+            if not said:
+                said = True
+                print(f"  {problem}; retrying for {reconnect:g} s", file=sys.stderr, flush=True)
+            time.sleep(RETRY_EVERY)
+
+    def request(self, method: str, path: str, reconnect: float = RECONNECT, **kwargs) -> httpx.Response:
+        """Send a request.
+
+        Retries on 429, 503 and 504 for up to PATIENCE seconds, and on 502 and
+        after a lost connection for up to reconnect seconds. A request is
+        repeated when its response was lost, so it may be executed twice.
+        """
         deadline = time.monotonic() + PATIENCE
 
         while True:
-            response = self.client.request(method, path, **kwargs)
+            response = self._send(method, path, reconnect, **kwargs)
 
             if response.status_code not in BUSY or time.monotonic() > deadline:
                 break
@@ -55,9 +85,13 @@ class Application:
     @property
     def document(self) -> dict:
         """OpenAPI document of the application."""
+        return self.read_document()
+
+    def read_document(self, reconnect: float = RECONNECT) -> dict:
+        """Return the OpenAPI document. Read once. Raises SetupError without an answer."""
         if self._document is None:
             try:
-                self._document = self.request("GET", f"{self.base}/openapi.json").json()
+                self._document = self.request("GET", f"{self.base}/openapi.json", reconnect).json()
             except (RequestFailed, httpx.HTTPError) as e:
                 raise SetupError(
                     f"{self.name} does not answer ({e}). It has to be running: "

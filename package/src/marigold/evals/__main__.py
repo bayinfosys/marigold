@@ -77,7 +77,7 @@ def evaluate(options: argparse.Namespace) -> int:
     platform = Application(base, name)
 
     try:
-        models = platform.request("GET", "/models").json()
+        models = platform.request("GET", "/models", reconnect=0).json()
     except httpx.HTTPError as e:
         raise SetupError(f"the platform does not answer at {base} ({e}); run: marigold platform start") from None
 
@@ -104,6 +104,9 @@ def evaluate(options: argparse.Namespace) -> int:
 
     if not host["workers"]:
         raise SetupError("no worker is running, so nothing would answer: marigold status platform")
+
+    if has_api:
+        platform.read_document(reconnect=0)
 
     # -- the evaluation --
 

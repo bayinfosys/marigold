@@ -142,10 +142,22 @@ animals
 | Exit status | Meaning |
 |---|---|
 | 0 | every row succeeded, or the application has no evals |
-| 1 | a row failed, or the evaluation could not run |
+| 1 | a row or a run failed, or the evaluation could not start |
 
 Requirements: a running worker and, for an application with an API, a
 running application.
+
+### Errors
+
+| Error | Effect |
+|---|---|
+| 429, 503, 504 | request repeated for up to 30 minutes |
+| 502, or a lost connection | request repeated for up to 2 minutes |
+| error response to a row | recorded in the row. The next row is sent |
+| any other error, such as a failed download | the run is `stopped`. The next run starts |
+
+Runs that ended with an error are listed at the end. The next evaluation
+resumes them.
 
 ## application evals status
 

@@ -27,11 +27,15 @@ import os
 import statistics
 import sys
 import time
+import traceback
+import zipfile
 
 from datetime import datetime, timezone
 from pathlib import Path
 
-from marigold.evals.application import Application, SetupError
+import httpx
+
+from marigold.evals.application import Application, RequestFailed, SetupError
 from marigold.evals.fetch import ask
 from marigold.evals.loaders import LOADERS
 from marigold.evals.plan import sha256_of
@@ -249,6 +253,7 @@ def run_case(case: dict, own_steps: dict, application: Application, results: Pat
         state = State(case, folder)
 
         try:
+            check(case, own_steps, application)
             summary = run_rows(case, own_steps, application, results, state)
         except Exception as e:
             state.write(state.content["stage"], problem=str(e) or type(e).__name__)
@@ -446,7 +451,10 @@ def show(title: str, rows: list[list[str]]):
 
 
 def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path) -> int:
-    """Execute every run and print a table per dataset. Return the exit status."""
+    """Execute every run and print a table per dataset. Return the exit status.
+
+    A run that ends with an error is reported, and the next one starts.
+    """
     own_steps = steps(evals)
 
     for case in cases:
@@ -461,8 +469,15 @@ def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path)
         models = ", ".join(f"{alias}={model}" for alias, model in case["models"].items())
         print(f"[{number}/{len(cases)}] {case['dataset']['name']}  {models}", file=sys.stderr, flush=True)
 
-        check(case, own_steps, application)
-        case["summary"] = run_case(case, own_steps, application, results)
+        try:
+            case["summary"] = run_case(case, own_steps, application, results)
+        except Exception as e:
+            if not isinstance(e, (SetupError, RequestFailed, httpx.HTTPError, zipfile.BadZipFile)):
+                traceback.print_exc()
+
+            case["problem"] = str(e) or type(e).__name__
+            print(f"  ended: {case['problem']}", file=sys.stderr, flush=True)
+            continue
 
         if sys.stderr.isatty():
             print("\r", end="", file=sys.stderr)
@@ -471,9 +486,17 @@ def run(cases: list[dict], name: str, platform: str, evals: Path, results: Path)
 
     with open(results / "summary.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        for dataset in dict.fromkeys(case["dataset"]["name"] for case in cases):
-            rows = table([case for case in cases if case["dataset"]["name"] == dataset])
+        done = [case for case in cases if "summary" in case]
+
+        for dataset in dict.fromkeys(case["dataset"]["name"] for case in done):
+            rows = table([case for case in done if case["dataset"]["name"] == dataset])
             show(dataset, rows)
             writer.writerows([["dataset", *rows[0]], *([dataset, *row] for row in rows[1:])])
 
-    return 1 if any(case["summary"]["errors"] for case in cases) else 0
+    if ended := [case for case in cases if "problem" in case]:
+        print(f"\n{len(ended)} evaluation(s) ended with an error:", file=sys.stderr)
+        for case in ended:
+            print(f"  {case['key'][:12]}  {case['dataset']['name']}  {' '.join(case['models'].values())}", file=sys.stderr)
+        print(f"marigold application evals status {name} shows the errors. Evaluate again to resume", file=sys.stderr)
+
+    return 1 if ended or any(case["summary"]["errors"] for case in done) else 0
